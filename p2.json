@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-01T08:38:10.396Z",
+  "plugins": [
+    {
+      "name": "Blackwhite-Network-Observatory",
+      "short": "Blackwhite-Network-Observatory",
+      "category": "Blackwhite-Network-Observatory专用网络监测包",
+      "description": "网络观测",
+      "version": "1.1.0",
+      "author": "imperatorwuming",
+      "komari": ">=1.5.0",
+      "url": "https://github.com/imperatorwuming/komari-theme-blackwhite",
+      "download": "https://github.com/imperatorwuming/komari-theme-blackwhite/releases/download/v1.1.0/Blackwhite-Network-Observatory-v1.1.0.zip",
+      "sha256": "3034648a791ce6d76a3045be6ba5074999ebd9bc0b3b3ffb9da8ae9cff66a19f"
+    }
+	]
+}
