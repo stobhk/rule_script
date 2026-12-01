@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-1T08:40:28.792Z",
+  "themes": [
+    {
+      "name": "komari-theme-blackwhite",
+      "short": "blackwhite",
+      "description": "Blackwhite — 面向 Komari 的服务器监控与资产管理主题",
+      "version": "1.1.0",
+      "author": "imperatorwuming",
+      "url": "https://github.com/imperatorwuming/komari-theme-blackwhite",
+      "preview": "https://raw.githubusercontent.com/imperatorwuming/komari-theme-blackwhite/main/preview.png",
+      "download": "https://github.com/imperatorwuming/komari-theme-blackwhite/releases/download/v1.1.0/komari-theme-blackwhite-v1.1.0.zip",
+      "sha256": "3034648a791ce6d76a3045be6ba5074999ebd9bc0b3b3ffb9da8ae9cff66a19f"
+    }
+  ]
+}
