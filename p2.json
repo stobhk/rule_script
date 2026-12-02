@@ -7,12 +7,12 @@
       "short": "Blackwhite-Network-Observatory",
       "category": "Blackwhite-Network-Observatory专用网络监测包",
       "description": "网络观测",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "author": "imperatorwuming",
       "komari": ">=1.5.0",
       "url": "https://github.com/imperatorwuming/komari-theme-blackwhite",
-      "download": "https://github.com/imperatorwuming/komari-theme-blackwhite/releases/download/v2.0.0/Blackwhite-Network-Observatory-v2.0.0.zip",
-      "sha256": "3b46de7650c451358c7ac620db7439ac343dd3b9e1b13ad152f510dfe0aebae6"
+      "download": "https://github.com/imperatorwuming/komari-theme-blackwhite/releases/download/v2.0.1/Blackwhite-Network-Observatory-v2.0.1.zip",
+      "sha256": "3776f46fa9923a637e18d34ffd179a3bedcd080357ccbd422642f4069ec83ea6"
     }
 	]
 }
