@@ -1,0 +1,20 @@
+#!name=iKuuu 每日签到
+#!desc=自动签到 ikuuu.org：支持自动抓取 Cookie、剩余流量查询及有效期提醒（适配 Surge）
+#!category=✅签到
+#!system=ios,macos
+#!arguments=capture:true,notify:true,expireInfo:true,parallel:false,requestNode:,cookie:
+#!arguments-desc=capture: 是否开启自动抓取 Cookie（true/false）\nnotify: 是否发送系统通知（true/false）\nexpireInfo: 通知是否显示 Cookie 剩余天数（true/false）\nparallel: true=先读流量再签到(估算)；false=签到后再读(官网准确值)\nrequestNode: 指定节点/策略组名/DIRECT（留空跟随规则）\ncookie: 手动填写 Cookie（留空则使用自动抓取的值）
+#!arguments=TIMEOUT:120,CRONEXP: 6 0 * * *
+
+[Script]
+# 定时签到（每天 08:00 自动执行）
+iKuuu 每日签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,timeout={{{TIMEOUT}}},script-path=https://githubusercontent.com"notify={{{notify}}}&expireInfo={{{expireInfo}}}&parallel={{{parallel}}}&requestNode={{{requestNode}}}&cookie={{{cookie}}}"
+
+# 手动测试签到（在 Surge 脚本列表中点击运行）
+iKuuu 手动签到 = type=generic,timeout={{{TIMEOUT}}},script-path=https://githubusercontent.com"notify={{{notify}}}&expireInfo={{{expireInfo}}}&parallel={{{parallel}}}&requestNode={{{requestNode}}}&cookie={{{cookie}}}"
+
+# 自动抓取 Cookie（打开 ikuuu.org 时触发）
+iKuuu 获取Cookie = type=http-request,pattern=^https?:\/\/(?:www\.)?ikuuu\.org\/,requires-body=0,timeout=10,script-path=https://githubusercontent.com"notify={{{notify}}}&capture={{{capture}}}"
+
+[MITM]
+hostname = %APPEND% ikuuu.org, *.ikuuu.org
