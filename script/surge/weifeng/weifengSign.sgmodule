@@ -5,10 +5,10 @@
 
 [Script]
 # > 每日定时自动签到（原脚本）
-威锋论坛签到 = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEOUT}}}, script-path=https://githubusercontent.com
+威锋论坛签到 = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/FoKit/Scripts/main/scripts/weifeng.js
 
 # > 面板手动触发签到（包装脚本，用于捕获结果并渲染到 Panel）
-威锋论坛面板签到 = type=generic, timeout={{{TIMEOUT}}}, script-path=https://githubusercontent.com
+威锋论坛面板签到 = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/weifeng/weifengPanel.js
 
 [Panel]
 # > 策略组页面信息面板（点击右上角刷新按钮即可手动签到）
