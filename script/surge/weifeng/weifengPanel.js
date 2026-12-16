@@ -2,7 +2,7 @@
  * 威锋论坛 Surge Panel 包装脚本
  * 作用：拉取原脚本并捕获 $notification.post 内容，输出至 Surge Panel
  */
-const SCRIPT_URL = "https://githubusercontent.com";
+const SCRIPT_URL = "https://raw.githubusercontent.com/FoKit/Scripts/main/scripts/weifeng.js";
 
 const PANEL_STYLE = {
   title: "威锋论坛签到",
