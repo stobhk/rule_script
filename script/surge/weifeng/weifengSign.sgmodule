@@ -1,8 +1,15 @@
 #!name=威锋论坛签到
-#!desc=威锋论坛签到
+#!desc=威锋论坛自动签到，支持策略组面板显示签到结果与点击手动刷新签到
 #!category=✅签到
-#!arguments=TIMEOUT:120,CRONEXP: 2 0 * * *
+#!arguments=TIMEOUT:120,CRONEXP:2 0 * * *
 
 [Script]
-# > 威锋论坛签到+任务
-威锋论坛签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,timeout={{{TIMEOUT}}},script-path=https://raw.githubusercontent.com/FoKit/Scripts/main/scripts/weifeng.js
+# > 每日定时自动签到（原脚本）
+威锋论坛签到 = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEOUT}}}, script-path=https://githubusercontent.com
+
+# > 面板手动触发签到（包装脚本，用于捕获结果并渲染到 Panel）
+威锋论坛面板签到 = type=generic, timeout={{{TIMEOUT}}}, script-path=https://githubusercontent.com
+
+[Panel]
+# > 策略组页面信息面板（点击右上角刷新按钮即可手动签到）
+威锋论坛签到面板 = title="威锋论坛签到", content="点击右上角刷新按钮，立即签到并获取结果", icon=checkmark.seal.fill, icon-color=#FF7AC6, script-name=威锋论坛面板签到
