@@ -1,15 +1,37 @@
 #!name=iKuuu 每日签到
-#!desc=自动签到 ikuuu.org：支持自动抓取 Cookie、剩余流量查询及有效期提醒（适配 Surge）
+#!desc = 自动签到 ikuuu.org：Cookie 自动抓取、每日定时签到，通知签到结果与剩余流量（附 Cookie 即将过期提醒）（适配 Surge）
+#!author = Yjwj205 / Minis（Surge 模块整理）
+#!homepage = https://github.com/Yjwj205/loon-modules
+#!icon = calendar.badge.checkmark
 #!category=✅签到
-#!system=ios,macos
-#!arguments=TIMEOUT:120,CRONEXP:6 0 * * *
+#!date = 2026-12-16
+#!system = ios
+#!arguments = CRONEXP:0 8 * * *,TIMEOUT:120
+#
+# 由 Loon 插件 ikuuu-checkin.plugin 转换而来
+# 原插件：https://raw.githubusercontent.com/Yjwj205/loon-modules/main/ikuuu-checkin.plugin
+# 原脚本：ikuuu-cookie.js（抓 Cookie）/ ikuuu-checkin.js（签到）
+#
+# 使用步骤：
+#   1. 启用本模块，并在 Surge 中安装并信任 MitM 证书（否则抓不到登录 Cookie）
+#   2. 用 Safari 打开 https://ikuuu.org 并登录一次，收到「iKuuu Cookie 抓取」通知即已保存 Cookie
+#   3. 每天 08:00 自动签到；也可在 Surge 的脚本列表里长按手动运行一次
+#   4. 可在模块参数里改签到时间（CRONEXP）与超时（TIMEOUT）
+#
+# 参数说明（与 Loon 插件的 [Argument] 对应关系）：
+#   cronExpr -> 模块参数 CRONEXP（默认 0 8 * * *，即每天 08:00）
+#   timeout  -> 模块参数 TIMEOUT（默认 60 秒）
+#   Loon 的 cookie / notify / requestNode / expireInfo / parallel 为「对象型参数」，
+#   而 Surge 的 argument 只能传字符串，上游脚本只认 Loon 传的对象，因此这些开关在 Surge
+#   下不生效，脚本按默认值运行（自动抓取 Cookie、发送通知、串行签到后读流量、显示 CK 剩余天数）。
+#   如需关闭自动抓取：向持久化存储写入键 ikuuu_capture_switch = off（可用 Surge 脚本编辑器 / HTTP API）。
 
 [Script]
-# 定时签到（默认每天 00:06 自动执行）
-iKuuu 每日签到 = type=cron,cronexp="{{{CRONEXP}}}",wake-system=1,timeout={{{TIMEOUT}}},script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/ikuuu/ikuuu-checkin-surge.js
+# > iKuuu Cookie 抓取（原 request if ${url} ~= /^https?:\/\/(?:www\.)?ikuuu\.org\//i，enable=${capture}）
+iKuuu Cookie = type=http-request,pattern=^https?:\/\/(?:www\.)?ikuuu\.org\/,requires-body=false,script-path=https://raw.githubusercontent.com/Yjwj205/loon-modules/main/ikuuu-cookie.js?v=20261209,script-update-interval=86400,timeout=10
 
-# 自动抓取 Cookie（打开 ikuuu.org 时触发）
-iKuuu 获取Cookie = type=http-request,pattern=^https?:\/\/(?:www\.)?ikuuu\.org\/,requires-body=0,timeout=10,script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/ikuuu/ikuuu-cookie-surge.js
+# > iKuuu 签到（原 cron ${cronExpr} + generic 手动触发，timeout=60）
+iKuuu 签到 = type=cron,cronexp={{{CRONEXP}}},timeout={{{TIMEOUT}}},wake-system=1,script-path=https://raw.githubusercontent.com/Yjwj205/loon-modules/main/ikuuu-checkin.js,script-update-interval=86400
 
 [MITM]
 hostname = %APPEND% ikuuu.org, *.ikuuu.org
