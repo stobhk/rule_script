@@ -6,7 +6,7 @@
 #!category=✅签到
 #!date = 2026-12-16
 #!system = ios
-#!arguments = CRONEXP:0 8 * * *,TIMEOUT:120
+#!arguments = CRONEXP:7 8 * * *,TIMEOUT:120
 #
 # 由 Loon 插件 ikuuu-checkin.plugin 转换而来
 # 原插件：https://raw.githubusercontent.com/Yjwj205/loon-modules/main/ikuuu-checkin.plugin
