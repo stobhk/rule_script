@@ -66,6 +66,9 @@
   var notifyOn = args.notify !== false && args.notify !== "false";
   var force = args.force === true || args.force === "true";
   var mode = args.mode ? String(args.mode) : "";
+  // Surge 面板脚本触发时 $trigger 为 "button"（点刷新）或 "auto-interval"（定时刷新）
+  var trigger = typeof $trigger === "undefined" ? "" : String($trigger);
+  var panelMode = mode === "panel" || (!mode && (trigger === "button" || trigger === "auto-interval"));
 
   function store(k) {
     try { return $persistentStore.read(k) || ""; } catch (e) { return ""; }
@@ -76,11 +79,34 @@
   function log() {
     try { console.log("[115] " + [].slice.call(arguments).join(" ")); } catch (e) {}
   }
-  function push(title, subtitle, body) {
+  var lastMsg = "";
+  var lastOk = true;
+
+  function push(title, subtitle, body, ok) {
+    lastMsg = [subtitle, body].filter(Boolean).join("\n") || title;
+    lastOk = ok !== false;
     if (!notifyOn) { log("通知已关闭:", title, subtitle, body); return; }
     try { $notification.post(title, subtitle || "", body || ""); } catch (e) {}
   }
+
+  function hhmm() {
+    var d = new Date(Date.now() + 8 * 3600 * 1000);
+    return pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes());
+  }
+
+  // 面板模式回写 title/content/icon，普通模式只需 $done({}) 释放
   function finish() {
+    if (panelMode) {
+      try {
+        $done({
+          title: "115 签到 " + hhmm(),
+          content: lastMsg || "今日已签到，无需重复签到",
+          icon: lastOk ? "checkmark.seal.fill" : "xmark.seal.fill",
+          "icon-color": lastOk ? "#34C759" : "#FF3B30"
+        });
+      } catch (e) {}
+      return;
+    }
     try { $done({}); } catch (e) {}
   }
 
@@ -239,7 +265,7 @@
 
     var cookie = String(manual || args.cookie || store(KEY_COOKIE) || "").trim();
     if (!cookie) {
-      push("115 签到", "❌ 未获取到 Cookie", "请在模块参数里填写 UID / CID / SEID");
+      push("115 签到", "❌ 未获取到 Cookie", "请在模块参数里填写 UID / CID / SEID", false);
       finish();
       return;
     }
@@ -247,7 +273,7 @@
       (args.cookie ? "Cookie 来源：参数 cookie" : "Cookie 来源：网页抓取"));
 
     if (!uidOf(cookie)) {
-      push("115 签到", "❌ Cookie 异常", "缺少 UID 字段，请检查参数 UID");
+      push("115 签到", "❌ Cookie 异常", "缺少 UID 字段，请检查参数 UID", false);
       finish();
       return;
     }
@@ -261,18 +287,18 @@
     log("查询今日签到状态");
     $httpClient.get({ url: API, headers: baseHeaders(cookie), timeout: 20 }, function (error, resp, data) {
       if (error) {
-        push("115 签到", "❌ 状态查询失败", String(error));
+        push("115 签到", "❌ 状态查询失败", String(error), false);
         finish();
         return;
       }
       var json = toJson(data);
       if (!json) {
-        push("115 签到", "❌ 状态查询失败", "返回非 JSON（HTTP " + (resp && resp.status) + "）");
+        push("115 签到", "❌ 状态查询失败", "返回非 JSON（HTTP " + (resp && resp.status) + "）", false);
         finish();
         return;
       }
       if (json.state === false) {
-        push("115 签到", "❌ 状态查询失败", String(json.error || json.errmsg || "state=false"));
+        push("115 签到", "❌ 状态查询失败", String(json.error || json.errmsg || "state=false"), false);
         finish();
         return;
       }
@@ -328,7 +354,7 @@
         setTimeout(function () { doSign(cookie, attempt + 1); }, RETRY_DELAY);
         return;
       }
-      push("115 签到", "❌ 签到失败", msg + "\n已重试 " + MAX_RETRY + " 次");
+      push("115 签到", "❌ 签到失败", msg + "\n已重试 " + MAX_RETRY + " 次", false);
       finish();
     });
   }
