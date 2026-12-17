@@ -1,11 +1,11 @@
 /*
  * 115 网盘自动签到（Surge 模块脚本，Stash 亦可直接运行）
  *
- * Cookie 组装规则（本版重点）：
- *   1. 以「抓包保存的 Cookie」为基底（持久化键 p115_cookie）；没有则用参数 cookie 整串
- *   2. 参数里手动填了 UID / CID / SEID / KID 的项，逐项覆盖基底里的同名项
- *   3. 基底里没有的项，用手动填的值补齐；三者（UID/CID/SEID）仍缺则报错不发请求
- *   => 手动填了就以手动为准，没填就用抓到的 Cookie
+ * Cookie 组装规则：
+ *   1. 基底：抓取保存的 Cookie（持久化键 p115_cookie）；没有则用参数 cookie 整串
+ *   2. 参数里手动填了 UID / CID / SEID / KID 的项，逐项覆盖基底同名项
+ *   3. 基底没有的项用手动值补齐；UID/CID/SEID 仍缺任一 → 报错不发请求
+ *   => 有手动输入以手动为准，没有输入则以抓取的 Cookie 为准
  *
  * 来源：按 cdlongbow/115StrmTool 的登录 / 签到实现改写
  *   签到接口：GET/POST https://proapi.115.com/ios/2.0/user/points_sign
@@ -230,12 +230,11 @@
       KID: nz(args.kid)
     };
 
-    var entries = cookieEntries(base);
     var seen = {};
     var overridden = [];
     var result = [];
 
-    entries.forEach(function (e) {
+    cookieEntries(base).forEach(function (e) {
       var name = e[0], upper = name.toUpperCase();
       var value = e[1];
       if (manual[upper]) {
