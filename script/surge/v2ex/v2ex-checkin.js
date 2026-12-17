@@ -349,6 +349,43 @@
     });
   }
 
+  // 余额区按「图标文件名」锚定，避免依赖数字出现顺序
+  // V2EX 结构形如：<div class="balance_area bigger"> 5 <img src="/static/img/gold@2x.png"> 20 <img ...silver...> 1234 <img ...bronze...> </div>
+  // 某种币为 0 时该图标与数字会整体省略，所以缺失项按 0 处理
+  function parseBalance(html) {
+    var area = /class="balance_area[^"]*"[\s\S]{0,2000}?<\/div>/.exec(html);
+    var scope = area ? area[0] : "";
+    if (!scope) { log("未找到 balance_area 区块"); return null; }
+
+    var coins = { gold: "", silver: "", bronze: "" };
+    var found = 0;
+
+    function grab(re, coinPos, numPos) {
+      var m;
+      while ((m = re.exec(scope))) {
+        var coin = m[coinPos];
+        var num = m[numPos];
+        if (!coins[coin]) { coins[coin] = num; found++; }
+      }
+    }
+
+    // 数字在前、图标在后
+    grab(/(\d+)\s*<img[^>]*\/(gold|silver|bronze)[^>]*>/g, 2, 1);
+    // 图标在前、数字在后
+    if (found === 0) grab(/<img[^>]*\/(gold|silver|bronze)[^>]*>\s*(?:&nbsp;)?\s*(\d+)/g, 1, 2);
+    // 兜底：仍是 0 个则退回「按顺序取文本数字」
+    if (found === 0) {
+      var nums = scope.replace(/<[^>]+>/g, " ").match(/\d+/g) || [];
+      if (nums.length === 1) coins.bronze = nums[0];
+      else if (nums.length === 2) { coins.silver = nums[0]; coins.bronze = nums[1]; }
+      else if (nums.length >= 3) { coins.gold = nums[0]; coins.silver = nums[1]; coins.bronze = nums[2]; }
+    }
+
+    if (!coins.gold && !coins.silver && !coins.bronze) return null;
+    log("余额解析：gold=" + (coins.gold || 0) + " silver=" + (coins.silver || 0) + " bronze=" + (coins.bronze || 0));
+    return coins;
+  }
+
   // 可选：/balance 补一条余额与今日奖励（best effort，失败不影响结论）
   function stepBalance(cb) {
     log("GET /balance");
@@ -356,16 +393,14 @@
       if (error) { log("余额页请求失败：" + error); cb(); return; }
 
       var today = todayCompact();
-      var reward = new RegExp(today + " 的每日登录奖励 (\\d+) 铜币").exec(html);
+      var reward = new RegExp("(?:" + today + "|" + today.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3") + ") 的每日登录奖励 (\\d+) 铜币").exec(html);
       if (reward) note("今日奖励：" + reward[1] + " 铜币");
 
-      var area = /balance_area bigger[\s\S]{0,600}?<\/div>/.exec(html);
-      if (area) {
-        var nums = area[0].replace(/<[^>]+>/g, " ").match(/\d+/g);
-        if (nums) {
-          if (nums.length === 2) nums = ["0"].concat(nums);
-          if (nums.length >= 3) note("账户余额：" + nums[0] + " 金币 / " + nums[1] + " 银币 / " + nums[2] + " 铜币");
-        }
+      var coins = parseBalance(html);
+      if (coins) {
+        note("账户余额：" + (coins.gold || 0) + " 金币 / " + (coins.silver || 0) + " 银币 / " + (coins.bronze || 0) + " 铜币");
+      } else {
+        log("余额区块解析失败，跳过余额展示（不影响签到结论）");
       }
       cb();
     });
