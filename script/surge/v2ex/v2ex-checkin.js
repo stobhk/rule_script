@@ -28,6 +28,7 @@
 
   var BASE = "https://www.v2ex.com";
   var KEY_COOKIE = "v2ex_cookie";
+  var KEY_SEEN = "v2ex_capture_seen";
   var NEEDED = ["PB3_SESSION", "A2", "V2EX_LANG", "V2EX_TAB"];
   var TZ_OFFSET = 8 * 3600 * 1000;
 
@@ -240,9 +241,25 @@
 
   function capture() {
     var cookie = headerOf($request.headers, "Cookie");
-    if (!cookie) { log("本次请求无 Cookie，跳过"); finish(); return; }
+    var url = String(($request && $request.url) || "");
+    log("命中请求:", url);
+
+    if (!cookie) {
+      log("本次请求无 Cookie，跳过");
+      save(KEY_SEEN, JSON.stringify({ t: Date.now(), ok: false, keys: [], url: url }));
+      finish();
+      return;
+    }
 
     var map = cookieMap(cookie);
+    // 诊断记录：无论是否登录都留痕，签到脚本据此判断「有没有抓到请求」
+    save(KEY_SEEN, JSON.stringify({
+      t: Date.now(),
+      ok: !!map["A2"],
+      keys: Object.keys(map),
+      url: url
+    }));
+
     if (!map["A2"]) {
       log("未包含 A2（未登录或页面为游客态），忽略；字段:", Object.keys(map).join(","));
       finish();
@@ -267,6 +284,24 @@
       }
     }
     finish();
+  }
+
+  // 未抓到 Cookie 时，根据诊断记录给出可执行的排查结论
+  function captureDiagnosis() {
+    var raw = store(KEY_SEEN);
+    if (!raw) {
+      return "从未捕获到任何 v2ex 请求：请确认 MitM 证书已安装并信任、浏览器关闭 HTTP/3（QUIC）、"
+        + "然后强制刷新 https://www.v2ex.com/ 再看 Surge 日志中有无 [v2ex] 命中请求";
+    }
+    var seen;
+    try { seen = JSON.parse(raw); } catch (e) { return "抓取记录损坏，请重新浏览 v2ex 触发抓取"; }
+
+    var keys = (seen.keys || []).join(",") || "无";
+    if (seen.ok) {
+      return "曾抓到含 A2 的请求，但保存的 Cookie 现在读取不到 A2，请重新访问 v2ex 触发一次抓取";
+    }
+    return "已捕获到请求（" + (seen.url || "") + "）但 Cookie 里没有 A2，字段：" + keys
+      + "；说明浏览器当前处于未登录状态，请先登录 v2ex 再刷新页面";
   }
 
   /* ---------------- 签到 ---------------- */
@@ -341,6 +376,7 @@
 
     if (!resolved.cookie || resolved.missing.length) {
       fail("❌ Cookie 不完整，缺少 " + resolved.missing.join(" / ") + "，请先浏览一次 v2ex 抓取或填参数 A2");
+      note(captureDiagnosis());
       push("V2EX 签到", lines.join("\n"), false);
       finish();
       return;
