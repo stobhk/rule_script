@@ -42,11 +42,26 @@ v2ex-checkin = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEO
 v2ex-checkin-panel = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/v2ex/v2ex-checkin.js, argument=mode=panel&notify={{{NOTIFY}}}&balance={{{BALANCE}}}&PB3_SESSION={{{PB3_SESSION}}}&A2={{{A2}}}&COOKIE={{{COOKIE}}}
 
 # > 浏览 v2ex 时自动抓 Cookie（登录态以 A2 是否存在为准）
-v2ex-cookie-capture = type=http-request, pattern=^https?:\/\/(?:www\.)?v2ex\.com\//, requires-body=false, engine=jsc, timeout=10, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/v2ex/v2ex-checkin.js, argument=mode=capture&notify={{{NOTIFY}}}
+v2ex-cookie-capture = type=http-request, pattern=^https?:\/\/[\w.-]*v2ex\.com\/, requires-body=false, engine=jsc, timeout=10, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/v2ex/v2ex-checkin.js, argument=mode=capture&notify={{{NOTIFY}}}
 
 [Panel]
 # > 策略组页面信息面板（点右上角刷新按钮 = 立即签到）
 v2ex-checkin-panel = title="V2EX 每日签到", content="点击右上角刷新按钮，立即签到", icon=checkmark.seal.fill, icon-color=#34C759, script-name=v2ex-checkin-panel
 
 [MITM]
-hostname = %APPEND% v2ex.com, www.v2ex.com
+hostname = %APPEND% v2ex.com, www.v2ex.com, *.v2ex.com
+
+# ============ 抓不到 Cookie 时的排查 ============
+# 1) 看 Surge「日志」里是否有 [v2ex] 命中请求 字样：
+#    有 → 脚本被调用，问题在 Cookie 内容（多半是浏览器当前未登录，或缺 A2）
+#    没有 → 请求没被 MitM 拦截，按下面 2~5 排查
+# 2) MitM 证书：Surge → MitM → 生成/安装证书，并在系统「证书信任设置」里完全信任；
+#    浏览器另行打开 https://www.v2ex.com/ 检查证书颁发者是否为 Surge
+# 3) 浏览器若走 HTTP/3(QUIC)，Surge 无法 MitM。可在浏览器关闭 QUIC，或临时启用下面这条规则
+#    强制回落 TCP（确认有效后再取消注释；不需要时请保持注释状态）：
+# [Rule]
+# AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,v2ex.com)),REJECT-DROP
+# 4) 页面若命中本地缓存不会发请求：用强制刷新（Chrome/Safari：Cmd+Shift+R）
+# 5) 确认访问的是 https://www.v2ex.com/ 且已登录（右上角有头像），
+#    没登录时 Cookie 里不会有 A2，脚本会明确记录「已捕获但无 A2」
+# 6) 也可不依赖抓取：参数里直接填 A2（浏览器 F12 → Application → Cookies → A2）
