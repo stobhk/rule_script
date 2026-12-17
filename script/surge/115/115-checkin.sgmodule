@@ -1,49 +1,47 @@
-#!name = 115 网盘自动签到（参数填 Cookie）
-#!desc = 在模块参数里填 UID / CID / SEID 即可拼出 Cookie，每日自动签到，通知连续天数与积分
-#!author = 参考 cdlongbow/115StrmTool 的登录与签到逻辑改写
-#!homepage = https://github.com/cdlongbow/115StrmTool
-#!icon = https://www.google.com/s2/favicons?domain=115.com&sz=128
+#!name=115 网盘自动签到
+#!desc=模块参数填 UID/CID/SEID 即拼出 Cookie；每日定时自动签到，策略组面板点右上角刷新可手动签到
 #!category=✅签到
-#!date = 2026-12-17
-#!system = ios
-#!arguments=TIMEOUT:120,CRONEXP: 6 0 * * *,UID:,CID:,SEID:,KID:,NOTIFY:true,FORCE:false
-
-# ============ 必填：三个参数即可生成 Cookie ============
-# 在 Surge → 模块 → 本模块参数里填：
-#   UID   从浏览器 F12 → Application → Cookies → https://115.com 复制，
-#         通常是 "12345678_A1_1699999999_xxxxxxx" 这种长串，整段粘贴即可
-#         （脚本只用第一个下划线前的数字做 token 的 user_id）
-#   CID   同上，形如 32 位十六进制串
-#   SEID  同上，会话标识；退出登录或长期不用会失效，失效后重填一次
-#   KID   可选，签到可不填
-# 脚本会把三者拼成 "UID=...; CID=...; SEID=...; KID=..." 再请求，
-# 优先级：UID/CID/SEID 拼接 > cookie 整串 > 抓包保存（本模块未启用抓取）。
+#!author=参考 cdlongbow/115StrmTool 的登录与签到逻辑改写
+#!homepage=https://github.com/stobhk/rule_script
+#!icon=https://www.google.com/s2/favicons?domain=115.com&sz=128
+#!date=2026-12-17
+#!system=ios
+#!arguments=UID,CID,SEID,KID,CRONEXP:0 6 * * *,TIMEOUT:120,NOTIFY:true,FORCE:false
+#!arguments-desc=UID/CID/SEID：浏览器 Cookie 里的同名值（必填，三者齐全才生效）；KID：可空；CRONEXP：5 段 cron；TIMEOUT：脚本超时秒数
+#
+# ============ 参数说明 ============
+# 在 Surge → 模块 → 本模块 →「参数」里填写（需 Surge iOS 5.5.0+ / Mac 5.5.0+）：
+#   UID   形如 12345678_A1_1699999999_xxxxxxx，整段粘贴即可（token 只用下划线前的数字）
+#   CID   32 位十六进制串
+#   SEID  会话标识，退出登录或长期不用会失效，失效后重填一次
+#   KID   可选
+# 取 Cookie 优先级：UID/CID/SEID 拼接 > 参数 cookie 整串 > 抓包保存（启用抓取时）
 #
 # ============ 签到接口（与 115StrmTool 一致） ============
 #   GET  https://proapi.115.com/ios/2.0/user/points_sign   查 data.is_sign_today
 #   POST 同地址，body = token=sha1("<UID数字>-Points_Sign@#115-<秒级时间戳>")&token_time=<时间戳>
 #   返回 state=true 时，data 带 continuous_day / points_num
 #
-# 安装：115-checkin.js 放到 Surge 配置目录（Mac：~/Library/Application Support/Surge/；
-#       iOS：Surge 目录根），本模块放到 Modules 目录并启用。脚本没生效就把
-#       script-path 改成 js 的绝对路径。本模块不需要 MITM 证书。
-#
-# 参数：
-#   CRONEXP  定时签到 Cron（5 段），默认 10 8 * * *
-#   NOTIFY     是否发系统通知，true / false
-#   FORCE      手动脚本是否忽略「今日已签」本地记录（仍会先查接口状态，不会重复签到）
+# 安装：本模块放到 Surge 的 Modules 目录（或加远程模块），启用后按需填参数；
+#       脚本来自下面的 script-path，如换成自己的地址请同步覆盖上传最新 115-checkin.js
+#       （带面板支持，$done 会回写 title/content/icon）。
 
 [Script]
-# > 每日定时签到（原项目 CheckinScheduler 的固定时间简化版，保留 3 次重试）
-115 签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,timeout={{{TIMEOUT}}},script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,argument=mode=checkin&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
+# > 每日定时自动签到（带 3 次重试）
+115-checkin = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js, argument=mode=checkin&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
 
-# > 手动签到（对应原项目 /checkin/run，长按脚本即可执行）
-115 签到（手动） = type=generic,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,wake-system=1,timeout={{{TIMEOUT}}},argument=mode=checkin&notify={{{NOTIFY}}}&force={{{FORCE}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
+# > 面板签到（被下面 [Panel] 引用，点面板右上角刷新即执行，结果回写到面板）
+115-checkin-panel = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js, argument=mode=panel&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
 
-# 可选：若想改成「浏览 115 网页自动抓 Cookie」，取消下面两行注释，并在末尾加上 [MITM] 段
-# 115 Cookie 抓取 = type=http-request,pattern=^https?:\/\/webapi\.115\.com\/,requires-body=false,engine=jsc,timeout=10,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,argument=mode=capture&notify={{{NOTIFY}}}
-115 Cookie 抓取 = type=http-request,pattern=^https?:\/\/proapi\.115\.com\/,requires-body=false,engine=jsc,timeout=10,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,argument=mode=capture&notify={{{NOTIFY}}}
+# > 脚本列表里长按手动签到（忽略「今日已签」本地记录，仍会先查接口，不会重复签）
+115-checkin-manual = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js, argument=mode=checkin&notify={{{NOTIFY}}}&force={{{FORCE}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
 
+# > 可选：浏览 115 网页 / 115 客户端时自动抓取 Cookie（不用可整行删除）
+115-checkin-capture = type=http-request, pattern=^https?:\/\/(?:webapi|proapi)\.115\.com\/, requires-body=false, engine=jsc, timeout=10, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js, argument=mode=capture&notify={{{NOTIFY}}}
+
+[Panel]
+# > 策略组页面的信息面板（点击右上角刷新按钮 = 手动签到，结果直接显示在面板上）
+115-checkin-panel = title="115 网盘签到", content="点击右上角刷新按钮，立即签到", icon=checkmark.seal.fill, icon-color=#34C759, script-name=115-checkin-panel
 
 [MITM]
 hostname = %APPEND% 115.com, webapi.115.com, proapi.115.com
