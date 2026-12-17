@@ -1,11 +1,8 @@
 /*
  * 115 网盘自动签到（Surge 模块脚本，Stash 亦可直接运行）
  *
- * 定时策略（本版重点）：
- *   Surge 的 cron 只能固定时间，无法直接「窗口内随机」。做法是把 cron 设成每 10 分钟一跳，
- *   脚本每天第一次运行时在 START_TIME ~ END_TIME 之间取一个随机时刻写入 p115_plan，
- *   之后每次跳都不做请求，直到时间到达才真正签到。等价于「每天在这两个时间之间随机执行一次」。
- *   START_TIME 默认 00:00、END_TIME 默认 23:59；若 START > END 则视为跨天窗口（如 23:00~01:00）。
+ * 定时方式：由 Surge 的 cron 配置直接控制，默认每天 06:00 执行一次。
+ * 本脚本不包含随机时间窗口，也不会自行轮询或安排下一次执行。
  *
  * Cookie 组装规则：
  *   1. 基底：抓取保存的 Cookie（持久化键 p115_cookie）；没有则用参数 cookie 整串
@@ -21,7 +18,6 @@
  *   checkin —— cron / generic：先查状态，未签到则签到（3 次重试）
  *   panel   —— 被 [Panel] 引用的 generic：同 checkin，但用 $done({...}) 回写面板
  *   capture —— http-request（可选）：从 115 请求里抓 Cookie 保存为基底
- *   gate=true 时走「随机时间窗口」判断（只给 cron 用；面板/手动固定 gate=false 立即执行）
  */
 (function () {
   "use strict";
@@ -29,7 +25,6 @@
   var KEY_COOKIE = "p115_cookie";
   var KEY_UID = "p115_uid";
   var KEY_SIGN = "p115_sign_done";
-  var KEY_PLAN = "p115_plan";
   var API = "https://proapi.115.com/ios/2.0/user/points_sign";
   var UA = "Mozilla/5.0";
   var MAX_RETRY = 3;
@@ -73,7 +68,6 @@
   var args = parseArgs(typeof $argument === "undefined" ? "" : $argument);
   var notifyOn = args.notify !== false && args.notify !== "false";
   var force = args.force === true || args.force === "true";
-  var gateOn = args.gate === true || args.gate === "true";
   var mode = args.mode ? String(args.mode) : "";
   // Surge 面板脚本触发时 $trigger 为 "button"（点刷新）或 "auto-interval"（定时刷新）
   var trigger = typeof $trigger === "undefined" ? "" : String($trigger);
@@ -109,12 +103,10 @@
 
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
 
-  function wallClock(ts) {
-    var d = new Date((ts === undefined ? Date.now() : ts) + TZ_OFFSET);
+  function hhmm() {
+    var d = new Date(Date.now() + TZ_OFFSET);
     return pad2(d.getUTCHours()) + ":" + pad2(d.getUTCMinutes());
   }
-
-  function hhmm() { return wallClock(Date.now()); }
 
   // 面板模式回写 title/content/icon，普通模式只需 $done({}) 释放
   function finish() {
@@ -181,11 +173,10 @@
   }
 
   // 固定按 UTC+8 取日期，避免设备时区差异导致「一天两次签到」
-  function dateStr(ts) {
-    var d = new Date((ts === undefined ? Date.now() : ts) + TZ_OFFSET);
+  function today() {
+    var d = new Date(Date.now() + TZ_OFFSET);
     return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
   }
-  function today() { return dateStr(Date.now()); }
 
   // 纯 JS SHA-1：JSC / WebView 引擎都可用（输入为 ASCII 数字与固定串）
   function sha1(str) {
@@ -227,64 +218,6 @@
 
     function hex(n) { return ("00000000" + (n >>> 0).toString(16)).slice(-8); }
     return hex(h0) + hex(h1) + hex(h2) + hex(h3) + hex(h4);
-  }
-
-  /* ---------------- 随机时间窗口 ---------------- */
-
-  function parseHHMM(v, fallback) {
-    var m = /^(\d{1,2}):(\d{2})$/.exec(String(v || "").trim());
-    if (!m) return fallback;
-    var h = Number(m[1]), mi = Number(m[2]);
-    if (h > 23 || mi > 59) return fallback;
-    return h * 60 + mi;
-  }
-
-  function windowMinutes() {
-    var startMin = parseHHMM(nz(args.start_time), 0);              // 默认 00:00
-    var endMin = parseHHMM(nz(args.end_time), 23 * 60 + 59);        // 默认 23:59
-    var span = endMin - startMin;
-    if (span < 0) span += 1440;                                     // 跨天窗口
-    if (span === 0) span = 24 * 60 - 1;                             // 起止相同视为全天
-    return { startMin: startMin, spanMin: span };
-  }
-
-  // 生成今天（UTC+8）窗口内的随机时刻（毫秒时间戳）
-  function makePlan() {
-    var w = windowMinutes();
-    var d = new Date(Date.now() + TZ_OFFSET);
-    var y = d.getUTCFullYear(), mo = d.getUTCMonth(), day = d.getUTCDate();
-    var startTs = Date.UTC(y, mo, day, 0, 0, 0) - TZ_OFFSET + w.startMin * 60000;
-    var at = startTs + Math.floor(Math.random() * w.spanMin * 60000);
-    return { date: dateStr(Date.now()), at: at };
-  }
-
-  function loadPlan() {
-    try { return JSON.parse(store(KEY_PLAN) || "null"); } catch (e) { return null; }
-  }
-
-  // gate=true（仅 cron 使用）：未到今日随机时间就跳过，到了才签到
-  function gatedCheckin() {
-    var todayStr = today();
-    if (store(KEY_SIGN) === todayStr && !force) {
-      log("今日已签到，跳过本次调度");
-      finish();
-      return;
-    }
-
-    var plan = loadPlan();
-    if (!plan || plan.date !== todayStr) {
-      plan = makePlan();
-      save(KEY_PLAN, JSON.stringify(plan));
-      log("今日随机执行时间：" + dateStr(plan.at) + " " + wallClock(plan.at));
-    }
-
-    if (Date.now() < plan.at) {
-      log("未到随机时间 " + wallClock(plan.at) + "，本次跳过");
-      finish();
-      return;
-    }
-    log("到达随机时间 " + wallClock(plan.at) + "，开始签到");
-    doCheckin();
   }
 
   /* ---------------- Cookie 组装：手动项覆盖抓取项 ---------------- */
@@ -482,8 +415,6 @@
   var hasRequest = typeof $request !== "undefined" && $request && $request.headers;
   if (mode === "capture" || (!mode && hasRequest)) {
     capture();
-  } else if (gateOn) {
-    gatedCheckin();
   } else {
     doCheckin();
   }
