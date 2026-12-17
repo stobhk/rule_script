@@ -1,22 +1,20 @@
 /*
  * 115 网盘自动签到（Surge 模块脚本，Stash 亦可直接运行）
- * Cookie 由模块参数手动填写的 UID / CID / SEID（可选 KID）自动拼装，不依赖抓包。
+ *
+ * Cookie 组装规则（本版重点）：
+ *   1. 以「抓包保存的 Cookie」为基底（持久化键 p115_cookie）；没有则用参数 cookie 整串
+ *   2. 参数里手动填了 UID / CID / SEID / KID 的项，逐项覆盖基底里的同名项
+ *   3. 基底里没有的项，用手动填的值补齐；三者（UID/CID/SEID）仍缺则报错不发请求
+ *   => 手动填了就以手动为准，没填就用抓到的 Cookie
  *
  * 来源：按 cdlongbow/115StrmTool 的登录 / 签到实现改写
  *   签到接口：GET/POST https://proapi.115.com/ios/2.0/user/points_sign
  *     POST 需要 token = sha1("<UID 数字部分>-Points_Sign@#115-<秒级时间戳>") 与 token_time
- *     （对应 p115client 的 user_points_sign / user_points_sign_post，app=android）
  *
- * 运行模式（argument 里的 mode，缺省时自动判断）：
- *   checkin —— cron / generic 脚本：先查状态，未签到则签到（带 3 次重试）
- *   capture —— http-request 脚本（可选）：从 115 网页请求里抓 Cookie 备用
- *
- * argument 支持 k=v&k=v 与 JSON 两种写法（键名大小写不敏感）：
- *   UID / CID / SEID / KID   手动填写，脚本拼成 Cookie（UID、CID、SEID 三者齐全才生效）
- *   cookie=完整 Cookie       整串手填，优先级低于上面三个字段
- *   mode=capture|checkin     notify=true|false     force=true|false
- *
- * 取 Cookie 优先级：UID+CID+SEID 手动拼接 > cookie 整串 > 抓取保存的 Cookie
+ * 运行模式（argument 的 mode，缺省时自动判断）：
+ *   checkin —— cron / generic：先查状态，未签到则签到（3 次重试）
+ *   panel   —— 被 [Panel] 引用的 generic：同 checkin，但用 $done({...}) 回写面板
+ *   capture —— http-request（可选）：从 115 请求里抓 Cookie 保存为基底
  */
 (function () {
   "use strict";
@@ -28,6 +26,7 @@
   var UA = "Mozilla/5.0";
   var MAX_RETRY = 3;
   var RETRY_DELAY = 1500;
+  var CORE_FIELDS = ["UID", "CID", "SEID"];
 
   /* ---------------- 参数 / 存储 / 通知 ---------------- */
 
@@ -70,6 +69,14 @@
   var trigger = typeof $trigger === "undefined" ? "" : String($trigger);
   var panelMode = mode === "panel" || (!mode && (trigger === "button" || trigger === "auto-interval"));
 
+  // 模块参数默认值用 none 占位（Surge 要求每个参数都有值，否则报
+  // "the value of argument ... is not found"），这里统一当空值处理
+  function nz(v) {
+    var s = String(v === undefined || v === null ? "" : v).trim();
+    if (/^(none|null|nil|undefined|-|false)$/i.test(s)) return "";
+    return s;
+  }
+
   function store(k) {
     try { return $persistentStore.read(k) || ""; } catch (e) { return ""; }
   }
@@ -79,6 +86,7 @@
   function log() {
     try { console.log("[115] " + [].slice.call(arguments).join(" ")); } catch (e) {}
   }
+
   var lastMsg = "";
   var lastOk = true;
 
@@ -88,6 +96,8 @@
     if (!notifyOn) { log("通知已关闭:", title, subtitle, body); return; }
     try { $notification.post(title, subtitle || "", body || ""); } catch (e) {}
   }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
 
   function hhmm() {
     var d = new Date(Date.now() + 8 * 3600 * 1000);
@@ -128,28 +138,35 @@
     return "";
   }
 
-  function parseCookie(str) {
-    var out = {};
+  // 返回按原顺序排列的 [[name, value], ...]，便于覆盖后原样拼回
+  function cookieEntries(str) {
+    var list = [];
     String(str || "").split(";").forEach(function (kv) {
       var i = kv.indexOf("=");
       if (i < 0) return;
-      out[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
+      var name = kv.slice(0, i).trim();
+      if (!name) return;
+      list.push([name, kv.slice(i + 1).trim()]);
     });
-    return out;
+    return list;
+  }
+
+  function cookieMap(str) {
+    var map = {};
+    cookieEntries(str).forEach(function (e) { map[e[0].toUpperCase()] = e[1]; });
+    return map;
   }
 
   // UID 形如 "12345678_A1_1699999999_xxx"，token 只取第一个下划线前的数字
   function uidOf(cookie) {
-    var f = parseCookie(cookie);
-    var v = f.UID || f.uid || "";
+    var map = cookieMap(cookie);
+    var v = map.UID || "";
     return String(v).split("_")[0].replace(/[^0-9]/g, "");
   }
 
   function toJson(text) {
     try { return JSON.parse(String(text)); } catch (e) { return null; }
   }
-
-  function pad2(n) { return (n < 10 ? "0" : "") + n; }
 
   // 固定按 UTC+8 取日期，避免设备时区差异导致「一天两次签到」
   function today() {
@@ -199,17 +216,56 @@
     return hex(h0) + hex(h1) + hex(h2) + hex(h3) + hex(h4);
   }
 
-  /* ---------------- Cookie 拼装（参数 -> Cookie 字符串） ---------------- */
+  /* ---------------- Cookie 组装：手动项覆盖抓取项 ---------------- */
 
-  function manualCookie() {
-    var uid = String(args.uid || "").trim();
-    var cid = String(args.cid || "").trim();
-    var seid = String(args.seid || "").trim();
-    var kid = String(args.kid || "").trim();
-    if (!uid || !cid || !seid) return "";
-    var parts = ["UID=" + uid, "CID=" + cid, "SEID=" + seid];
-    if (kid) parts.push("KID=" + kid);
-    return parts.join("; ");
+  function resolveCookie() {
+    var captured = String(store(KEY_COOKIE) || "").trim();
+    var wholeArg = nz(args.cookie);
+    var base = captured || wholeArg;
+
+    var manual = {
+      UID: nz(args.uid),
+      CID: nz(args.cid),
+      SEID: nz(args.seid),
+      KID: nz(args.kid)
+    };
+
+    var entries = cookieEntries(base);
+    var seen = {};
+    var overridden = [];
+    var result = [];
+
+    entries.forEach(function (e) {
+      var name = e[0], upper = name.toUpperCase();
+      var value = e[1];
+      if (manual[upper]) {
+        if (value !== manual[upper]) overridden.push(upper);
+        value = manual[upper];
+      }
+      if (upper === "KID" && !value) return;
+      result.push(name + "=" + value);
+      seen[upper] = true;
+    });
+
+    Object.keys(manual).forEach(function (name) {
+      if (!manual[name] || seen[name]) return;
+      result.push(name + "=" + manual[name]);
+      overridden.push(name);
+      seen[name] = true;
+    });
+
+    var missing = CORE_FIELDS.filter(function (name) { return !seen[name]; });
+
+    var source = [];
+    if (captured) source.push("抓取保存");
+    if (wholeArg) source.push("参数 cookie");
+    if (overridden.length) source.push("手动覆盖 " + overridden.join("/"));
+
+    return {
+      cookie: missing.length ? "" : result.join("; "),
+      missing: missing,
+      source: source.length ? source.join(" + ") : "无"
+    };
   }
 
   /* ---------------- 抓 Cookie（可选，http-request） ---------------- */
@@ -218,9 +274,10 @@
     var cookie = headerOf($request.headers, "Cookie");
     if (!cookie) { log("本次请求无 Cookie，跳过"); finish(); return; }
 
-    var f = parseCookie(cookie);
-    if (!f.UID || !f.CID || !f.SEID) {
-      log("Cookie 缺少 UID/CID/SEID（未登录或未命中接口），忽略；当前字段:", Object.keys(f).join(","));
+    var map = cookieMap(cookie);
+    var lacking = CORE_FIELDS.filter(function (name) { return !map[name]; });
+    if (lacking.length) {
+      log("Cookie 缺少 " + lacking.join("/") + "（未登录或未命中接口），忽略；当前字段:", Object.keys(map).join(","));
       finish();
       return;
     }
@@ -244,46 +301,38 @@
     finish();
   }
 
-  /* ---------------- 签到（cron / generic） ---------------- */
+  /* ---------------- 签到（cron / generic / panel） ---------------- */
 
   function baseHeaders(cookie) {
     return { "Cookie": cookie, "User-Agent": UA, "Accept": "*/*" };
   }
 
   function checkin() {
-    var manual = manualCookie();
-    var filled = ["uid", "cid", "seid"].filter(function (k) {
-      return String(args[k] || "").trim();
-    });
-    if (!manual && filled.length) {
-      var missing = ["uid", "cid", "seid"].filter(function (k) {
-        return filled.indexOf(k) < 0;
-      }).join("/").toUpperCase();
-      log("手动字段不完整（缺少 " + missing + "），改用其它来源");
-      push("115 签到", "⚠️ 手动字段不完整", "UID / CID / SEID 需同时填写，当前缺少 " + missing);
-    }
+    var resolved = resolveCookie();
 
-    var cookie = String(manual || args.cookie || store(KEY_COOKIE) || "").trim();
-    if (!cookie) {
-      push("115 签到", "❌ 未获取到 Cookie", "请在模块参数里填写 UID / CID / SEID", false);
+    if (!resolved.cookie) {
+      push("115 签到", "❌ Cookie 不完整",
+        "缺少 " + resolved.missing.join(" / ") + "\n请填参数或先抓取一次 Cookie", false);
       finish();
       return;
     }
-    log(manual ? "Cookie 来源：参数 UID/CID/SEID" :
-      (args.cookie ? "Cookie 来源：参数 cookie" : "Cookie 来源：网页抓取"));
+    log("Cookie 来源：" + resolved.source);
+    log("请求 Cookie：" + resolved.cookie);
 
-    if (!uidOf(cookie)) {
-      push("115 签到", "❌ Cookie 异常", "缺少 UID 字段，请检查参数 UID", false);
+    if (!uidOf(resolved.cookie)) {
+      push("115 签到", "❌ Cookie 异常", "UID 不是数字开头，请检查参数 UID", false);
       finish();
       return;
     }
 
     if (!force && store(KEY_SIGN) === today()) {
       log("本地记录显示今日已签到，跳过");
+      push("115 签到", "ℹ️ 今日已签到", "无需重复签到");
       finish();
       return;
     }
 
+    var cookie = resolved.cookie;
     log("查询今日签到状态");
     $httpClient.get({ url: API, headers: baseHeaders(cookie), timeout: 20 }, function (error, resp, data) {
       if (error) {
