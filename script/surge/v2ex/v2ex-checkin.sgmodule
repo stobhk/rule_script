@@ -6,7 +6,7 @@
 #!icon=https://www.google.com/s2/favicons?domain=v2ex.com&sz=128
 #!date=2026-12-18
 #!system=ios
-#!arguments=PB3_SESSION:none,A2:none,COOKIE:none,CRONEXP:30 7 * * *,TIMEOUT:120,NOTIFY:true,BALANCE:true
+#!arguments=PB3_SESSION:none,A2:none,COOKIE:none,CRONEXP:22 9 * * *,TIMEOUT:120,NOTIFY:true,BALANCE:true
 #!arguments-desc=Cookie 可不填（首次登录 v2ex 抓到后自动保存）；也可手填 PB3_SESSION/A2 或整串 COOKIE；CRONEXP 为 5 段 cron，默认每天 07:30；BALANCE 控制是否附带查询账户余额
 #
 # ============ 关于 "the value of argument ... is not found" ============
