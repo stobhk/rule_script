@@ -3,11 +3,11 @@
 #!author = 参考 cdlongbow/115StrmTool 的登录与签到逻辑改写
 #!homepage = https://github.com/cdlongbow/115StrmTool
 #!icon = https://www.google.com/s2/favicons?domain=115.com&sz=128
-#!category = 签到
+#!category=✅签到
 #!date = 2026-12-17
 #!system = ios
-#!arguments = UID:,CID:,SEID:,KID:,NOTIFY:true,FORCE:false,TIMEOUT:120,CRONEXP: 6 0 * * *
-#
+#!arguments=TIMEOUT:120,CRONEXP: 6 0 * * *,UID:,CID:,SEID:,KID:,NOTIFY:true,FORCE:false
+
 # ============ 必填：三个参数即可生成 Cookie ============
 # 在 Surge → 模块 → 本模块参数里填：
 #   UID   从浏览器 F12 → Application → Cookies → https://115.com 复制，
@@ -35,12 +35,15 @@
 
 [Script]
 # > 每日定时签到（原项目 CheckinScheduler 的固定时间简化版，保留 3 次重试）
-115 签到 = type=cron,cronexp={{{CRONEXP}}},script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,timeout=60,wake-system=1,argument=mode=checkin&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
+115 签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,timeout={{{TIMEOUT}}},script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,argument=mode=checkin&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
 
 # > 手动签到（对应原项目 /checkin/run，长按脚本即可执行）
-115 签到（手动） = type=generic,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,timeout=60,argument=mode=checkin&notify={{{NOTIFY}}}&force={{{FORCE}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
+115 签到（手动） = type=generic,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,wake-system=1,timeout={{{TIMEOUT}}},argument=mode=checkin&notify={{{NOTIFY}}}&force={{{FORCE}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
 
 # 可选：若想改成「浏览 115 网页自动抓 Cookie」，取消下面两行注释，并在末尾加上 [MITM] 段
-115 Cookie 抓取 = type=http-request,pattern=^https?:\/\/webapi\.115\.com\/,requires-body=false,engine=jsc,timeout=10,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,argument=mode=capture&notify={{{NOTIFY}}}
+# 115 Cookie 抓取 = type=http-request,pattern=^https?:\/\/webapi\.115\.com\/,requires-body=false,engine=jsc,timeout=10,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,argument=mode=capture&notify={{{NOTIFY}}}
+115 Cookie 抓取 = type=http-request,pattern=^https?:\/\/proapi\.115\.com\/,requires-body=false,engine=jsc,timeout=10,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js,argument=mode=capture&notify={{{NOTIFY}}}
+
+
 [MITM]
-hostname = %APPEND% 115.com, webapi.115.com
+hostname = %APPEND% 115.com, webapi.115.com, proapi.115.com
