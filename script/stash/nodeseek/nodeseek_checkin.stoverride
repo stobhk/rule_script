@@ -4,28 +4,57 @@ author: "Roddy-D / Yjwj205 (Stash 适配)"
 icon: "https://raw.githubusercontent.com/Roddy-D/Loon_plugins/refs/heads/main/icon/nscheckin.png"
 category: "签到"
 
-script:
-  # 1. 自动抓取 Cookie（抓取成功后建议将 ENABLE_CAPTURE 改为 false）
-  - name: "NodeSeek-CookieCapture"
-    type: http-request
-    pattern: "^https:\\/\\/www\\.nodeseek\\.com\\/api\\/account\\/getInfo\\/"
-    script-path: "https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/stash/nodeseek/nscheckin_stash.js"
-    requires-body: false
-    max-size: 0
-    argument: "ENABLE_CAPTURE=true"
+arguments-version: 1
+arguments:
+  CRON_TIME:
+    type: input
+    title: "定时签到 Cron"
+    description: "5 段 Cron 表达式（分 时 日 月 周），默认 1 9 * * *"
+    default: "1 9 * * *"
+    required: true
+  ENABLE_CAPTURE:
+    type: switch
+    title: "开启 Cookie 抓取"
+    description: "开启后访问 NodeSeek 个人主页自动抓取；抓取成功后建议关闭"
+    default: true
+  NS_COOKIE:
+    type: input
+    title: "手动填写 Cookie"
+    description: "留空或填 none 则优先使用自动抓取并保存在本地的 Cookie"
+    default: ""
+  RANDOM_REWARD:
+    type: switch
+    title: "随机鸡腿奖励"
+    description: "开启为随机奖励，关闭为固定普通签到"
+    default: false
+  requestNode:
+    type: input
+    title: "指定签到策略组/节点"
+    description: "填 Stash 中的策略组或节点名（如 Proxy / DIRECT），留空则跟随规则"
+    default: ""
 
-  # 2. 每日定时签到（支持在 Stash 定时任务页面手动点击立即执行）
-  - name: "NodeSeek-Checkin"
-    type: cron
-    cronexp: "1 9 * * *"
-    script-path: "https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/stash/nodeseek/nscheckin_stash.js"
-    timeout: 120
-    # 参数说明：
-    # NS_COOKIE: 手动填写Cookie，填 none 则使用自动抓取保存的 Cookie
-    # RANDOM_REWARD: true 开启随机鸡腿 / false 普通签到
-    # requestNode: 指定策略组或节点名（如 Proxy / DIRECT），填 none 则跟随规则
-    argument: "NS_COOKIE=none&RANDOM_REWARD=false&requestNode=none"
-
-mitm:
-  hostname:
+http:
+  mitm:
     - "www.nodeseek.com"
+  script:
+    - match: ^https:\/\/www\.nodeseek\.com\/api\/account\/getInfo\/
+      name: "NodeSeek-CookieCapture"
+      type: request
+      require-body: false
+      max-size: 0
+      argument: "ENABLE_CAPTURE=${args.ENABLE_CAPTURE}"
+
+cron:
+  script:
+    - name: "NodeSeek-Checkin"
+      cron: "${args.CRON_TIME}"
+      timeout: 120
+      argument: "NS_COOKIE=${args.NS_COOKIE}&RANDOM_REWARD=${args.RANDOM_REWARD}&requestNode=${args.requestNode}"
+
+script-providers:
+  NodeSeek-CookieCapture:
+    url: "https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/stash/nodeseek/nscheckin_stash.js"
+    interval: 86400
+  NodeSeek-Checkin:
+    url: "https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/stash/nodeseek/nscheckin_stash.js"
+    interval: 86400
