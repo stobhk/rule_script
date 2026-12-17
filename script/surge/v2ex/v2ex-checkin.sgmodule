@@ -1,0 +1,52 @@
+#!name=V2EX 每日签到
+#!desc=浏览 v2ex 时自动抓 Cookie（也可手填），每日定时领取铜币；面板点右上角刷新可立即签到
+#!category=✅签到
+#!author=参考 jckling/Daily-Bonus 的 checkin/v2ex.py 改写
+#!homepage=https://github.com/jckling/Daily-Bonus
+#!icon=https://www.google.com/s2/favicons?domain=v2ex.com&sz=128
+#!date=2026-12-18
+#!system=ios
+#!arguments=PB3_SESSION:none,A2:none,COOKIE:none,CRONEXP:30 7 * * *,TIMEOUT:120,NOTIFY:true,BALANCE:true
+#!arguments-desc=Cookie 可不填（首次登录 v2ex 抓到后自动保存）；也可手填 PB3_SESSION/A2 或整串 COOKIE；CRONEXP 为 5 段 cron，默认每天 07:30；BALANCE 控制是否附带查询账户余额
+#
+# ============ 关于 "the value of argument ... is not found" ============
+# Surge 要求 #!arguments 里声明的每个参数都必须有值，只写名字不给默认值就会报
+#   failed to load module ... the value of argument "PB3_SESSION" is not found
+# 所以统一用 none 占位；脚本把 none / null / 空串都当作「未填写」。
+#
+# ============ 签到流程（与 Daily-Bonus 的 v2ex.py 一致） ============
+#   1. GET  /mission/daily
+#        「你要查看的页面需要先登录」 → Cookie 失效
+#        「每日登录奖励已领取」       → 今日已签（有时会带「已连续登录 N 天」）
+#        否则正则取 once=(\d+)        → 领取令牌
+#   2. GET  /mission/daily/redeem?once=<token>
+#        「已成功领取每日登录奖励 N 铜币」→ 成功
+#        若响应被 Cloudflare 拦掉但奖励已到账，脚本会回查第 1 步二次确认
+#   3. GET  /balance（BALANCE=true 时，best effort）
+#        补「今日奖励」「账户余额」两条，作为到账佐证
+#   V2EX 的每日奖励以站点侧状态为准，脚本不做本地日期跳过，重复点击不会重复领取。
+#
+# ============ Cookie 来源 ============
+#   基底：抓取保存的 Cookie（持久化键 v2ex_cookie），没有则用参数 COOKIE 整串
+#   手动填 PB3_SESSION / A2 时，逐项覆盖基底同名项，其余字段（含 cf_clearance）保留
+#   上游只需要 PB3_SESSION、A2、V2EX_LANG、V2EX_TAB；缺 A2 视为未登录，直接报错不发请求
+#
+# 安装：本模块放 Surge 的 Modules 目录 → 启用 → 信任 MitM 证书 → 用浏览器打开一次
+#       https://www.v2ex.com/ 并保持登录，收到「已获取登录 Cookie」即完成抓取。
+
+[Script]
+# > 每日定时签到
+v2ex-checkin = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/v2ex/v2ex-checkin.js, argument=mode=checkin&notify={{{NOTIFY}}}&balance={{{BALANCE}}}&PB3_SESSION={{{PB3_SESSION}}}&A2={{{A2}}}&COOKIE={{{COOKIE}}}
+
+# > 面板签到（被 [Panel] 引用，点右上角刷新立即执行，结果回写面板）
+v2ex-checkin-panel = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/v2ex/v2ex-checkin.js, argument=mode=panel&notify={{{NOTIFY}}}&balance={{{BALANCE}}}&PB3_SESSION={{{PB3_SESSION}}}&A2={{{A2}}}&COOKIE={{{COOKIE}}}
+
+# > 浏览 v2ex 时自动抓 Cookie（登录态以 A2 是否存在为准）
+v2ex-cookie-capture = type=http-request, pattern=^https?:\/\/(?:www\.)?v2ex\.com\//, requires-body=false, engine=jsc, timeout=10, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/v2ex/v2ex-checkin.js, argument=mode=capture&notify={{{NOTIFY}}}
+
+[Panel]
+# > 策略组页面信息面板（点右上角刷新按钮 = 立即签到）
+v2ex-checkin-panel = title="V2EX 每日签到", content="点击右上角刷新按钮，立即签到", icon=checkmark.seal.fill, icon-color=#34C759, script-name=v2ex-checkin-panel
+
+[MITM]
+hostname = %APPEND% v2ex.com, www.v2ex.com
