@@ -1,27 +1,27 @@
 /*
- * V2EX 每日登录奖励签到（Surge 模块脚本，Stash 亦可直接运行）
- * V001
+ * V2EX 每日登录奖励签到（Surge 模块 / Stash 覆写共用脚本）
+ * V002
  * 逻辑来源：jckling/Daily-Bonus 的 checkin/v2ex.py
  *   1. GET  https://www.v2ex.com/mission/daily
- *        · 页面含「你要查看的页面需要先登录」→ Cookie 失效
- *        · 页面含「每日登录奖励已领取」  → 今日已签，顺带取「已连续登录 N 天」
- *        · 否则正则取 once=(\d+) 作为领取令牌
+ *        「你要查看的页面需要先登录」 → Cookie 失效
+ *        「每日登录奖励已领取」       → 今日已签（附带「已连续登录 N 天」）
+ *        正则 once=(\d+)              → 领取令牌
+ *        已登录但无领取按钮           → 视为已领取
  *   2. GET  https://www.v2ex.com/mission/daily/redeem?once=<token>
- *        · 「已成功领取每日登录奖励 N 铜币」→ 成功
- *        · 若响应被 Cloudflare 拦掉但奖励已到账，脚本会回查 /mission/daily 二次确认
- *   3. GET  https://www.v2ex.com/balance （可选，参数 BALANCE）
- *        · 补一条今日奖励与账户余额，作为到账佐证
+ *        成功文案在 302 跳转后的页面上，脚本会显式跟随跳转
+ *   3. GET  https://www.v2ex.com/balance（可选）
+ *        今日奖励 / 账户余额，作为到账佐证
  *
- * Cookie：
- *   基底 = 抓取保存的 Cookie（键 v2ex_cookie），没有则用参数 COOKIE 整串
- *   参数 PB3_SESSION / A2 手动填了则逐项覆盖同名项
- *   上游只需要 PB3_SESSION、A2、V2EX_LANG、V2EX_TAB，但这里保留全部（cf_clearance 等
- *   对过 Cloudflare 有用，多余的 Cookie V2EX 会忽略）
+ * Cloudflare 处理（2026-12 起 v2ex 对脚本请求返回 429 + "Just a moment..."）：
+ *   · 识别 429/403 与挑战页后立刻停止，不再发任何请求
+ *   · 进入 3 小时冷却期（持久化键 v2ex_blocked_until），避免持续触发风控
+ *   · 请求头尽量对齐浏览器，UA 优先用抓取到的真实 UA
+ *     （cf_clearance 与 UA 绑定，UA 不一致必然触发验证页）
  *
  * 运行模式（argument 的 mode，缺省自动判断）：
  *   checkin —— cron / generic：查状态 → 未签则领取
- *   panel   —— 被 [Panel] 引用的 generic：同 checkin，用 $done({...}) 回写面板
- *   capture —— http-request：浏览 v2ex 时抓 Cookie 保存
+ *   panel   —— 被 [Panel] 引用的 generic / Stash tile：结果回写面板
+ *   capture —— http-request：浏览 v2ex 时抓 Cookie 与 UA
  */
 (function () {
   "use strict";
@@ -29,6 +29,9 @@
   var BASE = "https://www.v2ex.com";
   var KEY_COOKIE = "v2ex_cookie";
   var KEY_SEEN = "v2ex_capture_seen";
+  var KEY_UA = "v2ex_ua";
+  var KEY_BLOCK = "v2ex_blocked_until";
+  var BLOCK_HOURS = 3;
   var NEEDED = ["PB3_SESSION", "A2", "V2EX_LANG", "V2EX_TAB"];
   var TZ_OFFSET = 8 * 3600 * 1000;
 
@@ -71,7 +74,6 @@
   var notifyOn = args.notify !== false && args.notify !== "false";
   var balanceOn = args.balance !== false && args.balance !== "false";
   var mode = args.mode ? String(args.mode) : "";
-  // Surge 面板脚本触发时 $trigger 为 "button"（点刷新）或 "auto-interval"
   var trigger = typeof $trigger === "undefined" ? "" : String($trigger);
   var panelMode = mode === "panel" || (!mode && (trigger === "button" || trigger === "auto-interval"));
 
@@ -96,7 +98,7 @@
   var brief = [];
   var failed = false;
 
-  // panelToo=false 时只进通知/日志，不进面板内容（面板只放结论）
+  // panelToo=false 时只进通知/日志，不进面板内容
   function note(text, panelToo) {
     lines.push(text);
     if (panelToo !== false) brief.push(text);
@@ -108,7 +110,7 @@
     note(text);
   }
 
-  function push(title, body, ok) {
+  function push(title, body) {
     if (!notifyOn) { log("通知已关闭:", title, body); return; }
     try { $notification.post(title, "", body || ""); } catch (e) {}
   }
@@ -143,7 +145,19 @@
     try { $done({}); } catch (e) {}
   }
 
-  /* ---------------- Cookie ---------------- */
+  // 把 HTML 压成纯文本，用于日志与失败通知里的响应摘要
+  function textSnippet(html, n) {
+    var t = String(html || "")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return t.length > n ? t.slice(0, n) + "…" : t;
+  }
+
+  /* ---------------- Cookie / UA ---------------- */
 
   function cookieEntries(str) {
     var list = [];
@@ -227,15 +241,19 @@
     };
   }
 
+  var currentCookie = "";
+  var currentReferer = "";
+
   function headers(cookie) {
-    // 与浏览器访问 /mission/daily 时尽量一致：V2EX 领取接口对请求形态较敏感，
-    // 缺 sec-fetch-* / sec-ch-ua 等字段时容易被 WAF 判成脚本请求
+    // 尽量与浏览器一致：V2EX 在 Cloudflare 后面，缺 sec-fetch-* / sec-ch-ua 时
+    // 动作类请求（/redeem）更容易被判成脚本
     return {
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
       "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
       "Cookie": cookie,
       "Referer": currentReferer || (BASE + "/"),
-      "User-Agent": UA,
+      // 优先用抓取到的真实 UA：cf_clearance 与 UA 绑定，UA 不一致必然被验证页拦下
+      "User-Agent": store(KEY_UA) || UA,
       "sec-ch-ua": '"Not;A-Brand";v="8", "Chromium";v="150", "Google Chrome";v="150"',
       "sec-ch-ua-mobile": "?0",
       "sec-ch-ua-platform": '"macOS"',
@@ -245,6 +263,29 @@
       "Sec-Fetch-User": "?1",
       "Upgrade-Insecure-Requests": "1"
     };
+  }
+
+  function getPage(url, cb) {
+    $httpClient.get({ url: url, headers: headers(currentCookie), timeout: 20 }, function (error, resp, data) {
+      if (error) { cb(String(error), null, null); return; }
+      cb(null, resp || {}, String(data || ""));
+    });
+  }
+
+  // Cloudflare 验证页 / 限流：HTTP 429/403，或返回 "Just a moment..." 挑战页。
+  // 此时继续发请求只会加重风控，必须立刻停止。
+  function isChallenge(resp, html) {
+    var status = (resp && resp.status) || 0;
+    if (status === 429 || status === 403) return true;
+    if (headerOf(resp && resp.headers, "cf-mitigated")) return true;
+    return /Just a moment|Enable JavaScript and cookies|cf-browser-verification|Attention Required|cf-challenge/i
+      .test(String(html || ""));
+  }
+
+  function setBlocked(detail) {
+    var until = Date.now() + BLOCK_HOURS * 3600 * 1000;
+    save(KEY_BLOCK, String(until));
+    log("进入 " + BLOCK_HOURS + " 小时冷却期（原因：" + detail + "）");
   }
 
   /* ---------------- 抓 Cookie ---------------- */
@@ -262,6 +303,10 @@
     }
 
     var map = cookieMap(cookie);
+    // 记录浏览器 UA：签到请求沿用它（cf_clearance 与 UA 绑定）
+    var ua = headerOf($request.headers, "User-Agent");
+    if (ua && /Mozilla/i.test(ua)) save(KEY_UA, ua);
+
     // 诊断记录：无论是否登录都留痕，签到脚本据此判断「有没有抓到请求」
     save(KEY_SEEN, JSON.stringify({
       t: Date.now(),
@@ -284,11 +329,11 @@
     log("已保存 Cookie，字段:", keys.join(","));
 
     if (!prev) {
-      push("V2EX Cookie", "✅ 已获取登录 Cookie", "必要字段：" + keys.join("、") + "\n之后每天会自动签到");
+      push("V2EX Cookie", "✅ 已获取登录 Cookie\n必要字段：" + keys.join("、") + "\n之后每天会自动签到");
     } else {
       var oldMap = cookieMap(prev);
       if (oldMap["A2"] && oldMap["A2"] !== map["A2"]) {
-        push("V2EX Cookie", "🔄 登录态已更新", "A2 变化，已覆盖保存");
+        push("V2EX Cookie", "🔄 登录态已更新\nA2 变化，已覆盖保存");
       } else {
         log("Cookie 已刷新（A2 未变）");
       }
@@ -316,33 +361,19 @@
 
   /* ---------------- 签到 ---------------- */
 
-  function getPage(url, cb) {
-    $httpClient.get({ url: url, headers: headers(currentCookie), timeout: 20 }, function (error, resp, data) {
-      if (error) { cb(String(error), null, null); return; }
-      cb(null, resp || {}, String(data || ""));
-    });
-  }
-
-  var currentCookie = "";
-  var currentReferer = "";
-
-  // 把 HTML 压成一段纯文本，用于日志与失败通知里的响应摘要
-  function textSnippet(html, n) {
-    var t = String(html || "")
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-    return t.length > n ? t.slice(0, n) + "…" : t;
-  }
-
   function stepMission(cookie, cb) {
     currentCookie = cookie;
     log("GET /mission/daily");
     getPage(BASE + "/mission/daily", function (error, resp, html) {
       if (error) { cb({ state: "error", detail: "请求失败：" + error }); return; }
+
+      if (isChallenge(resp, html)) {
+        cb({
+          state: "blocked",
+          detail: "HTTP " + ((resp && resp.status) || 0) + "，被 Cloudflare 拦截（返回验证页：Just a moment...）"
+        });
+        return;
+      }
 
       if (html.indexOf("你要查看的页面需要先登录") >= 0) {
         cb({ state: "noauth" });
@@ -356,7 +387,7 @@
       var m = /once=(\d+)/.exec(html);
       if (m) { cb({ state: "ready", once: m[1] }); return; }
 
-      // 已登录但页面上没有领取按钮：说明今日已领取（或按钮结构变更）
+      // 已登录但页面上没有领取按钮：视为今日已领取（或按钮结构变更）
       if (/\/signout|登出|我的账号/.test(html)) {
         cb({ state: "claimed", snippet: textSnippet(html, 120) });
         return;
@@ -364,7 +395,7 @@
 
       cb({
         state: "error",
-        detail: "无法获取 once 参数（HTTP " + (resp && resp.status) + "，页面结构可能已变更）",
+        detail: "无法获取 once 参数（HTTP " + ((resp && resp.status) || 0) + "，页面结构可能已变更）",
         snippet: textSnippet(html, 160)
       });
     });
@@ -390,14 +421,18 @@
     return loc.charAt(0) === "/" ? BASE + loc : BASE + "/" + loc;
   }
 
-  // 领取每日奖励。部分客户端不会自动跟随 302（V2EX 的成功文案在跳转后的页面上），
-  // 所以这里显式处理一次 3xx：读 Location 再取一次。
+  // 领取每日奖励。成功文案在 302 跳转后的页面上，所以显式跟随一次跳转。
   function redeemOnce(once, depth, cb) {
     var url = BASE + "/mission/daily/redeem?once=" + once;
     currentReferer = BASE + "/mission/daily";
     log("GET " + url.replace(BASE, ""));
     getPage(url, function (error, resp, html) {
       if (error) { cb({ ok: false, detail: "请求失败：" + error }); return; }
+
+      if (isChallenge(resp, html)) {
+        cb({ ok: false, blocked: true, detail: "领取请求被 Cloudflare 拦截（HTTP " + ((resp && resp.status) || 0) + "）" });
+        return;
+      }
 
       var hit = isRewardText(html);
       if (hit) { cb(hit); return; }
@@ -424,6 +459,12 @@
     currentReferer = BASE + "/mission/daily";
     getPage(url, function (error, resp, html) {
       if (error) { cb({ ok: false, detail: "跳转后请求失败：" + error }); return; }
+
+      if (isChallenge(resp, html)) {
+        cb({ ok: false, blocked: true, detail: "跳转后被 Cloudflare 拦截" });
+        return;
+      }
+
       var hit = isRewardText(html);
       if (hit) { cb(hit); return; }
 
@@ -447,20 +488,14 @@
   function verifyClaim(redeem, cb) {
     log("领取结果不确定，开始二次确认");
     stepMission(currentCookie, function (r) {
-      if (r.state === "done") {
-        cb({ ok: true, via: "mission 页已显示领取" , streak: r.streak });
-        return;
-      }
-      if (r.state === "claimed") {
-        cb({ ok: true, via: "mission 页已无可领取按钮" });
-        return;
-      }
-      if (r.state === "noauth") {
-        cb({ ok: false, detail: "mission 页返回未登录，Cookie 可能已失效" });
-        return;
-      }
+      if (r.state === "blocked") { cb({ ok: false, blocked: true, detail: r.detail }); return; }
+      if (r.state === "done") { cb({ ok: true, via: "mission 页已显示领取", streak: r.streak }); return; }
+      if (r.state === "claimed") { cb({ ok: true, via: "mission 页已无可领取按钮" }); return; }
+      if (r.state === "noauth") { cb({ ok: false, detail: "mission 页返回未登录，Cookie 可能已失效" }); return; }
+
       fetchBalance(function (info) {
-        if (info && info.reward) {
+        if (!info) { cb({ ok: false, detail: redeem.detail, snippet: redeem.snippet }); return; }
+        if (info.reward) {
           cb({ ok: true, via: "余额页已有今日奖励", coins: info.reward, coins2: info.coins });
           return;
         }
@@ -521,16 +556,17 @@
     return "账户余额：" + (coins.gold || 0) + " 金币 / " + (coins.silver || 0) + " 银币 / " + (coins.bronze || 0) + " 铜币";
   }
 
-  // /balance：返回 {reward, coins}，请求失败返回 null
+  // /balance：返回 {reward, coins}，失败返回 null
   function fetchBalance(cb) {
+    currentReferer = BASE + "/";
     log("GET /balance");
     getPage(BASE + "/balance", function (error, resp, html) {
       if (error) { log("余额页请求失败：" + error); cb(null); return; }
+      if (isChallenge(resp, html)) { log("余额页被 Cloudflare 拦截"); cb(null); return; }
       cb({ reward: todayReward(html), coins: parseBalance(html) });
     });
   }
 
-  // 可选：/balance 补一条余额与今日奖励（best effort，失败不影响结论）
   function stepBalance(cb) {
     fetchBalance(function (info) {
       if (info) {
@@ -542,39 +578,32 @@
     });
   }
 
-  function doCheckin() {
-    var resolved = resolveCookie();
-
-    if (!resolved.cookie || resolved.missing.length) {
-      fail("❌ Cookie 不完整，缺少 " + resolved.missing.join(" / ") + "，请先浏览一次 v2ex 抓取或填参数 A2");
-      note(captureDiagnosis());
-      push("V2EX 签到", lines.join("\n"), false);
-      finish();
-      return;
-    }
-    note("Cookie 来源：" + resolved.source, false);
-    if (!resolved.hasSession) log("提示：没有 PB3_SESSION，若签到失败请重新抓一次 Cookie");
-
-    claimFlow(resolved.cookie, 1);
-  }
-
   function finishOk() {
-    if (!balanceOn) { push("V2EX 签到", lines.join("\n"), true); finish(); return; }
-    stepBalance(function () { push("V2EX 签到", lines.join("\n"), true); finish(); });
+    if (!balanceOn) { push("V2EX 签到", lines.join("\n")); finish(); return; }
+    stepBalance(function () { push("V2EX 签到", lines.join("\n")); finish(); });
   }
 
   function giveUp(detail, snippet) {
     fail("❌ 签到失败：" + detail);
     if (snippet) note("响应摘要：" + snippet, false);
-    push("V2EX 签到", lines.join("\n"), false);
+    push("V2EX 签到", lines.join("\n"));
+    finish();
+  }
+
+  function blockedGiveUp(detail) {
+    setBlocked(detail);
+    fail("⚠️ " + detail);
+    note("已暂停 " + BLOCK_HOURS + " 小时，避免持续触发风控", false);
+    note("期间可浏览器手动签到；若浏览器打开也提示验证，请更换代理节点后再试", false);
+    push("V2EX 签到", lines.join("\n"));
     finish();
   }
 
   // retryLeft：领取未确认时，重新取一次 once 再试的次数
-  // 之所以要重试：once 是一次性令牌，若同一会话里另一次操作（网页点击/上一次脚本）已消费，
-  // 或者页面来自缓存，就会得到「领取未生效」这种结果，重新取令牌往往直接成功
+  // once 是一次性令牌，若被网页点击/上一次脚本消费，会得到「领取未生效」，换新令牌通常直接成功
   function claimFlow(cookie, retryLeft) {
     stepMission(cookie, function (r) {
+      if (r.state === "blocked") { blockedGiveUp(r.detail); return; }
       if (r.state === "error") { giveUp(r.detail, r.snippet); return; }
 
       if (r.state === "noauth") {
@@ -602,6 +631,8 @@
           return;
         }
 
+        if (res.blocked) { blockedGiveUp(res.detail); return; }
+
         log("领取未确认（" + res.detail + "）");
         if (res.snippet) log("领取响应摘要：" + res.snippet);
 
@@ -611,8 +642,8 @@
           return;
         }
 
-        // 仍不可判定：mission 页 + 余额页交叉确认，不再只看一句文案
         verifyClaim(res, function (v) {
+          if (v.blocked) { blockedGiveUp(v.detail); return; }
           if (v.ok) {
             note("✅ 签到成功（依据：" + v.via + (v.coins ? "，" + v.coins + " 铜币" : "") + "）");
             if (v.streak) note("累计登录：" + v.streak + " 天");
@@ -624,6 +655,32 @@
         });
       });
     });
+  }
+
+  function doCheckin() {
+    var until = parseInt(store(KEY_BLOCK), 10) || 0;
+    if (until > Date.now()) {
+      var mins = Math.ceil((until - Date.now()) / 60000);
+      log("Cloudflare 冷却中，剩余 " + mins + " 分钟，本次跳过");
+      failed = true;
+      note("⏸ Cloudflare 风控冷却中，约 " + mins + " 分钟后重试");
+      finish();
+      return;
+    }
+
+    var resolved = resolveCookie();
+
+    if (!resolved.cookie || resolved.missing.length) {
+      fail("❌ Cookie 不完整，缺少 " + resolved.missing.join(" / ") + "，请先浏览一次 v2ex 抓取或填参数 A2");
+      note(captureDiagnosis());
+      push("V2EX 签到", lines.join("\n"));
+      finish();
+      return;
+    }
+    note("Cookie 来源：" + resolved.source, false);
+    if (!resolved.hasSession) log("提示：没有 PB3_SESSION，若签到失败请重新抓一次 Cookie");
+
+    claimFlow(resolved.cookie, 1);
   }
 
   /* ---------------- 入口 ---------------- */
