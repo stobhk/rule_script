@@ -232,7 +232,7 @@
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
       "Cookie": cookie,
-      "Referer": BASE + "/",
+      "Referer": currentReferer || (BASE + "/"),
       "User-Agent": UA
     };
   }
@@ -314,6 +314,19 @@
   }
 
   var currentCookie = "";
+  var currentReferer = "";
+
+  // 把 HTML 压成一段纯文本，用于日志与失败通知里的响应摘要
+  function textSnippet(html, n) {
+    var t = String(html || "")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return t.length > n ? t.slice(0, n) + "…" : t;
+  }
 
   function stepMission(cookie, cb) {
     currentCookie = cookie;
@@ -337,15 +350,92 @@
     });
   }
 
-  function stepRedeem(once, cb) {
-    log("GET /mission/daily/redeem?once=" + once);
-    getPage(BASE + "/mission/daily/redeem?once=" + once, function (error, resp, html) {
-      if (error) { cb({ ok: false, detail: String(error) }); return; }
+  function isRewardText(html) {
+    var m = /已成功领取每日登录奖励 (\d+) 铜币/.exec(html);
+    if (m) return { ok: true, coins: m[1] };
+    if (html.indexOf("每日登录奖励已领取") >= 0) return { ok: true, already: true };
+    return null;
+  }
 
-      var m = /已成功领取每日登录奖励 (\d+) 铜币/.exec(html);
-      if (m) { cb({ ok: true, coins: m[1] }); return; }
-      if (html.indexOf("每日登录奖励已领取") >= 0) { cb({ ok: true, already: true }); return; }
-      cb({ ok: false, detail: "HTTP " + (resp && resp.status) + "，未匹配到奖励文案" });
+  function followUrl(loc) {
+    if (/^https?:\/\//i.test(loc)) return loc;
+    return loc.charAt(0) === "/" ? BASE + loc : BASE + "/" + loc;
+  }
+
+  // 领取每日奖励。部分客户端不会自动跟随 302（V2EX 的成功文案在跳转后的页面上），
+  // 所以这里显式处理一次 3xx：读 Location 再取一次。
+  function redeemOnce(once, depth, cb) {
+    var url = BASE + "/mission/daily/redeem?once=" + once;
+    currentReferer = BASE + "/mission/daily";
+    log("GET " + url.replace(BASE, ""));
+    getPage(url, function (error, resp, html) {
+      if (error) { cb({ ok: false, detail: "请求失败：" + error }); return; }
+
+      var hit = isRewardText(html);
+      if (hit) { cb(hit); return; }
+
+      var status = (resp && resp.status) || 0;
+      var loc = headerOf(resp && resp.headers, "Location");
+      if (status >= 300 && status < 400 && loc && depth < 2) {
+        var next = followUrl(loc);
+        log("HTTP " + status + " 要求跳转 → " + next.replace(BASE, ""));
+        redeemFollow(next, depth + 1, cb);
+        return;
+      }
+
+      cb({
+        ok: false,
+        detail: "HTTP " + status + "，未匹配到奖励文案",
+        snippet: textSnippet(html, 160)
+      });
+    });
+  }
+
+  function redeemFollow(url, depth, cb) {
+    currentReferer = BASE + "/mission/daily";
+    getPage(url, function (error, resp, html) {
+      if (error) { cb({ ok: false, detail: "跳转后请求失败：" + error }); return; }
+      var hit = isRewardText(html);
+      if (hit) { cb(hit); return; }
+
+      var loc = headerOf(resp && resp.headers, "Location");
+      var status = (resp && resp.status) || 0;
+      if (status >= 300 && status < 400 && loc && depth < 2) {
+        redeemFollow(followUrl(loc), depth + 1, cb);
+        return;
+      }
+      cb({
+        ok: false,
+        detail: "跳转后仍无奖励文案（HTTP " + status + "）",
+        snippet: textSnippet(html, 160)
+      });
+    });
+  }
+
+  // 领取响应不可判定时，用「mission 页状态」+「余额页今日奖励」交叉确认，
+  // 不依赖任何一句文案：今日奖励已出现在 /balance 交易记录里 = 一定领取成功。
+  function verifyClaim(redeem, cb) {
+    log("领取结果不确定，开始二次确认");
+    stepMission(currentCookie, function (r) {
+      if (r.state === "done") {
+        cb({ ok: true, via: "mission 页已显示领取" , streak: r.streak });
+        return;
+      }
+      if (r.state === "noauth") {
+        cb({ ok: false, detail: "mission 页返回未登录，Cookie 可能已失效" });
+        return;
+      }
+      fetchBalance(function (info) {
+        if (info && info.reward) {
+          cb({ ok: true, via: "余额页已有今日奖励", coins: info.reward, coins2: info.coins });
+          return;
+        }
+        if (r.state === "ready") {
+          cb({ ok: false, detail: "领取未生效（mission 页仍可领取）", snippet: redeem.snippet });
+          return;
+        }
+        cb({ ok: false, detail: redeem.detail, snippet: redeem.snippet });
+      });
     });
   }
 
@@ -386,21 +476,33 @@
     return coins;
   }
 
-  // 可选：/balance 补一条余额与今日奖励（best effort，失败不影响结论）
-  function stepBalance(cb) {
+  function todayReward(html) {
+    var today = todayCompact();
+    var alt = today.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3");
+    var m = new RegExp("(?:" + today + "|" + alt + ") 的每日登录奖励 (\\d+) 铜币").exec(html);
+    return m ? m[1] : "";
+  }
+
+  function balanceLine(coins) {
+    return "账户余额：" + (coins.gold || 0) + " 金币 / " + (coins.silver || 0) + " 银币 / " + (coins.bronze || 0) + " 铜币";
+  }
+
+  // /balance：返回 {reward, coins}，请求失败返回 null
+  function fetchBalance(cb) {
     log("GET /balance");
     getPage(BASE + "/balance", function (error, resp, html) {
-      if (error) { log("余额页请求失败：" + error); cb(); return; }
+      if (error) { log("余额页请求失败：" + error); cb(null); return; }
+      cb({ reward: todayReward(html), coins: parseBalance(html) });
+    });
+  }
 
-      var today = todayCompact();
-      var reward = new RegExp("(?:" + today + "|" + today.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3") + ") 的每日登录奖励 (\\d+) 铜币").exec(html);
-      if (reward) note("今日奖励：" + reward[1] + " 铜币");
-
-      var coins = parseBalance(html);
-      if (coins) {
-        note("账户余额：" + (coins.gold || 0) + " 金币 / " + (coins.silver || 0) + " 银币 / " + (coins.bronze || 0) + " 铜币");
-      } else {
-        log("余额区块解析失败，跳过余额展示（不影响签到结论）");
+  // 可选：/balance 补一条余额与今日奖励（best effort，失败不影响结论）
+  function stepBalance(cb) {
+    fetchBalance(function (info) {
+      if (info) {
+        if (info.reward) note("今日奖励：" + info.reward + " 铜币");
+        if (info.coins) note(balanceLine(info.coins));
+        else log("余额区块解析失败，跳过余额展示（不影响签到结论）");
       }
       cb();
     });
@@ -442,7 +544,7 @@
         return;
       }
 
-      stepRedeem(r.once, function (res) {
+      redeemOnce(r.once, 0, function (res) {
         if (res.ok) {
           note(res.already ? "✅ 签到成功（今日已领取）" : "✅ 签到成功，获得 " + res.coins + " 铜币");
           if (!balanceOn) { push("V2EX 签到", lines.join("\n"), true); finish(); return; }
@@ -450,24 +552,28 @@
           return;
         }
 
-        // redeem 响应可能被 Cloudflare 拦截但奖励已到账：回查 mission 页二次确认
-        log("领取响应异常（" + res.detail + "），回查 mission 页确认");
-        stepMission(resolved.cookie, function (r2) {
-          if (r2.state === "done") {
-            note("✅ 签到成功（奖励已到账）");
-            if (r2.streak) note("累计登录：" + r2.streak + " 天");
-            if (!balanceOn) { push("V2EX 签到", lines.join("\n"), true); finish(); return; }
-            stepBalance(function () { push("V2EX 签到", lines.join("\n"), true); finish(); });
+        // 响应不可判定（文案变化、跳转未跟随、Cloudflare 拦截等）时，
+        // 回查 mission 页与 /balance 交叉确认，不再只看一句文案
+        log("领取响应异常（" + res.detail + "），进入二次确认");
+        if (res.snippet) log("领取响应摘要：" + res.snippet);
+
+        verifyClaim(res, function (v) {
+          if (v.ok) {
+            note("✅ 签到成功（依据：" + v.via + (v.coins ? "，" + v.coins + " 铜币" : "") + "）");
+            if (v.streak) note("累计登录：" + v.streak + " 天");
+            if (v.coins2) note(balanceLine(v.coins2), false);
+            push("V2EX 签到", lines.join("\n"), true);
+            finish();
             return;
           }
-          fail("❌ 签到失败：" + res.detail);
+          fail("❌ 签到失败：" + v.detail);
+          if (v.snippet) note("响应摘要：" + v.snippet, false);
           push("V2EX 签到", lines.join("\n"), false);
           finish();
         });
       });
     });
   }
-
   /* ---------------- 入口 ---------------- */
 
   var hasRequest = typeof $request !== "undefined" && $request && $request.headers;
