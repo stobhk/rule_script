@@ -1,6 +1,6 @@
 /*
  * V2EX 每日登录奖励签到（Surge 模块脚本，Stash 亦可直接运行）
- *
+ * V001
  * 逻辑来源：jckling/Daily-Bonus 的 checkin/v2ex.py
  *   1. GET  https://www.v2ex.com/mission/daily
  *        · 页面含「你要查看的页面需要先登录」→ Cookie 失效
@@ -228,12 +228,22 @@
   }
 
   function headers(cookie) {
+    // 与浏览器访问 /mission/daily 时尽量一致：V2EX 领取接口对请求形态较敏感，
+    // 缺 sec-fetch-* / sec-ch-ua 等字段时容易被 WAF 判成脚本请求
     return {
-      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
       "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
       "Cookie": cookie,
       "Referer": currentReferer || (BASE + "/"),
-      "User-Agent": UA
+      "User-Agent": UA,
+      "sec-ch-ua": '"Not;A-Brand";v="8", "Chromium";v="150", "Google Chrome";v="150"',
+      "sec-ch-ua-mobile": "?0",
+      "sec-ch-ua-platform": '"macOS"',
+      "Sec-Fetch-Dest": "document",
+      "Sec-Fetch-Mode": "navigate",
+      "Sec-Fetch-Site": "same-origin",
+      "Sec-Fetch-User": "?1",
+      "Upgrade-Insecure-Requests": "1"
     };
   }
 
@@ -346,14 +356,32 @@
       var m = /once=(\d+)/.exec(html);
       if (m) { cb({ state: "ready", once: m[1] }); return; }
 
-      cb({ state: "error", detail: "无法获取 once 参数（HTTP " + (resp && resp.status) + "，页面结构可能已变更）" });
+      // 已登录但页面上没有领取按钮：说明今日已领取（或按钮结构变更）
+      if (/\/signout|登出|我的账号/.test(html)) {
+        cb({ state: "claimed", snippet: textSnippet(html, 120) });
+        return;
+      }
+
+      cb({
+        state: "error",
+        detail: "无法获取 once 参数（HTTP " + (resp && resp.status) + "，页面结构可能已变更）",
+        snippet: textSnippet(html, 160)
+      });
     });
+  }
+
+  // V2EX 的提示条（错误/成功文案）通常在 class 含 problem / message 的元素里
+  function extractMessage(html) {
+    var m = /class="[^"]*(?:problem|message|error)[^"]*"[^>]*>([\s\S]{0,400}?)<\/(?:div|span)>/i.exec(html);
+    return m ? textSnippet(m[1], 100) : "";
   }
 
   function isRewardText(html) {
     var m = /已成功领取每日登录奖励 (\d+) 铜币/.exec(html);
     if (m) return { ok: true, coins: m[1] };
     if (html.indexOf("每日登录奖励已领取") >= 0) return { ok: true, already: true };
+    var m2 = /(?:领取成功|已领取)[^0-9]{0,6}(\d+) 铜币/.exec(html);
+    if (m2) return { ok: true, coins: m2[1] };
     return null;
   }
 
@@ -383,9 +411,10 @@
         return;
       }
 
+      var msg = extractMessage(html);
       cb({
         ok: false,
-        detail: "HTTP " + status + "，未匹配到奖励文案",
+        detail: "HTTP " + status + (msg ? "，V2EX 提示：" + msg : "，未匹配到奖励文案"),
         snippet: textSnippet(html, 160)
       });
     });
@@ -404,9 +433,10 @@
         redeemFollow(followUrl(loc), depth + 1, cb);
         return;
       }
+      var msg2 = extractMessage(html);
       cb({
         ok: false,
-        detail: "跳转后仍无奖励文案（HTTP " + status + "）",
+        detail: "跳转后仍无奖励文案（HTTP " + status + (msg2 ? "，" + msg2 : "") + "）",
         snippet: textSnippet(html, 160)
       });
     });
@@ -419,6 +449,10 @@
     stepMission(currentCookie, function (r) {
       if (r.state === "done") {
         cb({ ok: true, via: "mission 页已显示领取" , streak: r.streak });
+        return;
+      }
+      if (r.state === "claimed") {
+        cb({ ok: true, via: "mission 页已无可领取按钮" });
         return;
       }
       if (r.state === "noauth") {
@@ -521,59 +555,77 @@
     note("Cookie 来源：" + resolved.source, false);
     if (!resolved.hasSession) log("提示：没有 PB3_SESSION，若签到失败请重新抓一次 Cookie");
 
-    stepMission(resolved.cookie, function (r) {
-      if (r.state === "error") {
-        fail("❌ " + r.detail);
-        push("V2EX 签到", lines.join("\n"), false);
-        finish();
-        return;
-      }
+    claimFlow(resolved.cookie, 1);
+  }
+
+  function finishOk() {
+    if (!balanceOn) { push("V2EX 签到", lines.join("\n"), true); finish(); return; }
+    stepBalance(function () { push("V2EX 签到", lines.join("\n"), true); finish(); });
+  }
+
+  function giveUp(detail, snippet) {
+    fail("❌ 签到失败：" + detail);
+    if (snippet) note("响应摘要：" + snippet, false);
+    push("V2EX 签到", lines.join("\n"), false);
+    finish();
+  }
+
+  // retryLeft：领取未确认时，重新取一次 once 再试的次数
+  // 之所以要重试：once 是一次性令牌，若同一会话里另一次操作（网页点击/上一次脚本）已消费，
+  // 或者页面来自缓存，就会得到「领取未生效」这种结果，重新取令牌往往直接成功
+  function claimFlow(cookie, retryLeft) {
+    stepMission(cookie, function (r) {
+      if (r.state === "error") { giveUp(r.detail, r.snippet); return; }
 
       if (r.state === "noauth") {
-        fail("❌ 登录失败，Cookie 可能已经失效（请重新登录 v2ex 抓取）");
-        push("V2EX 签到", lines.join("\n"), false);
-        finish();
+        giveUp("登录失败，Cookie 可能已经失效（请重新登录 v2ex 抓取）");
         return;
       }
 
       if (r.state === "done") {
         note("ℹ️ 今日已签到，无需重复签到");
         if (r.streak) note("累计登录：" + r.streak + " 天");
-        if (!balanceOn) { push("V2EX 签到", lines.join("\n"), true); finish(); return; }
-        stepBalance(function () { push("V2EX 签到", lines.join("\n"), true); finish(); });
+        finishOk();
+        return;
+      }
+
+      if (r.state === "claimed") {
+        note("✅ 签到成功（mission 页已无可领取按钮）");
+        finishOk();
         return;
       }
 
       redeemOnce(r.once, 0, function (res) {
         if (res.ok) {
           note(res.already ? "✅ 签到成功（今日已领取）" : "✅ 签到成功，获得 " + res.coins + " 铜币");
-          if (!balanceOn) { push("V2EX 签到", lines.join("\n"), true); finish(); return; }
-          stepBalance(function () { push("V2EX 签到", lines.join("\n"), true); finish(); });
+          finishOk();
           return;
         }
 
-        // 响应不可判定（文案变化、跳转未跟随、Cloudflare 拦截等）时，
-        // 回查 mission 页与 /balance 交叉确认，不再只看一句文案
-        log("领取响应异常（" + res.detail + "），进入二次确认");
+        log("领取未确认（" + res.detail + "）");
         if (res.snippet) log("领取响应摘要：" + res.snippet);
 
+        if (retryLeft > 0) {
+          log("重新获取 once 后重试领取（剩余 " + retryLeft + " 次）");
+          claimFlow(cookie, retryLeft - 1);
+          return;
+        }
+
+        // 仍不可判定：mission 页 + 余额页交叉确认，不再只看一句文案
         verifyClaim(res, function (v) {
           if (v.ok) {
             note("✅ 签到成功（依据：" + v.via + (v.coins ? "，" + v.coins + " 铜币" : "") + "）");
             if (v.streak) note("累计登录：" + v.streak + " 天");
             if (v.coins2) note(balanceLine(v.coins2), false);
-            push("V2EX 签到", lines.join("\n"), true);
-            finish();
+            finishOk();
             return;
           }
-          fail("❌ 签到失败：" + v.detail);
-          if (v.snippet) note("响应摘要：" + v.snippet, false);
-          push("V2EX 签到", lines.join("\n"), false);
-          finish();
+          giveUp(v.detail, v.snippet || res.snippet);
         });
       });
     });
   }
+
   /* ---------------- 入口 ---------------- */
 
   var hasRequest = typeof $request !== "undefined" && $request && $request.headers;
