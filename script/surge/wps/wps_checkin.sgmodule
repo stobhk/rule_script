@@ -1,6 +1,4 @@
 #!name=WPS签到
-# 2026-12-19 修正：wps.js 的 user_id 由字符串改为数字（Number(uid)），
-# 修复「每日签到:json: cannot unmarshal string …」报错；面板包装脚本同步指向修正版。
 #!desc=WPS Office 每日签到 + 福利中心多项任务，支持策略组面板显示签到结果与点击手动刷新签到
 #!category=✅签到
 #!arguments=TIMEOUT:120,CRONEXP:24 0 * * *
