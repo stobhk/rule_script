@@ -1,0 +1,226 @@
+# 夸克网盘每日签到 —— Stash 覆写
+#
+# 综合两个 Python 版本改写：
+#   https://github.com/wd210010/only_for_happly/blob/main/kuake.py
+#   https://github.com/agluo/ql-script-hub/blob/master/quark_signin.py
+#
+# 签到流程（两版一致）：
+#   1. GET  pan.quark.cn/account/info            验证 Cookie，取昵称
+#   2. GET  drive-m.quark.cn/.../growth/info     查 cap_sign：今日是否已签、连签进度
+#   3. POST drive-m.quark.cn/.../growth/sign     未签则领取，body {"sign_cyclic": true}
+#      返回 sign_daily_reward（字节），换算为 MB
+#
+# 综合取舍：
+#   · 保留多账号（&& 或换行分隔，同青龙 COOKIE_QUARK / QUARK_COOKIE）
+#   · 统一推送一次通知（第二版的优点）
+#   · 去掉随机延迟与倒计时（cron 定点执行即可；且 Stash 的 JSC 无 setTimeout）
+#
+# Cookie 获取：浏览器登录 https://pan.quark.cn/ ，F12 → Network → 任意请求 →
+#   复制请求头里的完整 Cookie，填入参数 COOKIE。
+#
+# CRONEXP 自定义：Stash → 覆写 → 本覆写 → 参数 → 定时任务 Cron。
+
+name: 夸克网盘签到
+desc: 每日领取夸克网盘空间奖励，支持多账号，Cookie 手动填写，执行时间可自定义
+author: 综合 wd210010/kuake.py 与 agluo/quark_signin.py 改写
+homepage: https://github.com/wd210010/only_for_happly
+icon: https://www.google.com/s2/favicons?domain=quark.cn&sz=128
+date: 2026-12-19
+
+arguments-version: 1
+arguments:
+  COOKIE:
+    type: input
+    title: 夸克 Cookie
+    description: 浏览器登录 pan.quark.cn 后抓取的完整 Cookie；多账号用 && 或换行分隔
+    default: none
+  CRONEXP:
+    type: input
+    title: 定时任务 Cron
+    description: 5 段 cron（分 时 日 月 周），默认 0 8 * * * 即每天 08:00
+    default: 0 8 * * *
+  NOTIFY:
+    type: switch
+    title: 发送系统通知
+    default: true
+
+script-providers:
+  quark-signin:
+    payload: |
+      /*
+       * 夸克网盘每日签到（Stash / Surge 通用）
+       * 综合 wd210010/kuake.py 与 agluo/quark_signin.py
+       */
+      (function () {
+        "use strict";
+
+        var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+        /* ---------------- 参数 ---------------- */
+        function parseArgs(raw) {
+          var out = {};
+          if (!raw) return out;
+          if (typeof raw === "object") {
+            for (var k in raw) out[String(k).toLowerCase()] = raw[k];
+            return out;
+          }
+          var s = String(raw).trim();
+          if (!s) return out;
+          try {
+            if (s.charAt(0) === "{") {
+              var j = JSON.parse(s);
+              for (var k2 in j) out[String(k2).toLowerCase()] = j[k2];
+              return out;
+            }
+          } catch (e) {}
+          s.split("&").forEach(function (kv) {
+            var i = kv.indexOf("=");
+            if (i < 0) return;
+            var k = kv.slice(0, i).trim();
+            var v = kv.slice(i + 1).trim();
+            if (v === "true") v = true;
+            else if (v === "false") v = false;
+            out[k.toLowerCase()] = v;
+          });
+          return out;
+        }
+
+        var args = parseArgs(typeof $argument === "undefined" ? "" : $argument);
+        var notifyOn = args.notify !== false && args.notify !== "false";
+
+        function nz(v) {
+          var s = String(v === undefined || v === null ? "" : v).trim();
+          return /^(none|null|nil|undefined)$/i.test(s) ? "" : s;
+        }
+
+        // 多账号：&& 或换行分隔（沿用青龙习惯）
+        function splitAccounts(str) {
+          return nz(str).split(/\s*&&\s*|\n+/).map(function (s) { return s.trim(); })
+            .filter(function (s) { return s.length > 0; });
+        }
+
+        function log(msg) { try { console.log("[夸克] " + msg); } catch (e) {} }
+        function push(title, body) {
+          if (!notifyOn) { log("通知已关闭"); return; }
+          try { $notification.post(title, "", body); } catch (e) {}
+        }
+
+        function done() { try { $done({}); } catch (e) {} }
+
+        /* ---------------- 请求 ---------------- */
+        function headers(cookie) {
+          return {
+            "Content-Type": "application/json",
+            "Cookie": cookie,
+            "User-Agent": UA
+          };
+        }
+
+        // GET 夸克接口，cb(error, json)
+        function getJson(url, cookie, cb) {
+          $httpClient.get({ url: url, headers: headers(cookie), timeout: 20 }, function (err, resp, data) {
+            if (err) { cb(String(err), null); return; }
+            try { cb(null, JSON.parse(data)); } catch (e) { cb("响应不是 JSON（HTTP " + ((resp && resp.status) || 0) + "）", null); }
+          });
+        }
+
+        function postJson(url, cookie, body, cb) {
+          $httpClient.post({
+            url: url,
+            headers: headers(cookie),
+            body: JSON.stringify(body),
+            timeout: 20
+          }, function (err, resp, data) {
+            if (err) { cb(String(err), null); return; }
+            try { cb(null, JSON.parse(data)); } catch (e) { cb("响应不是 JSON（HTTP " + ((resp && resp.status) || 0) + "）", null); }
+          });
+        }
+
+        function mb(bytes) { return Math.round(Number(bytes) / 1024 / 1024); }
+
+        /* ---------------- 单账号签到 ---------------- */
+        // 与原脚本一致：account/info → growth/info →（未签）growth/sign
+        function signOne(cookie, idx, cb) {
+          var lines = [];
+          var prefix = "👤 账号" + idx;
+
+          getJson("https://pan.quark.cn/account/info?fr=pc&platform=pc", cookie, function (err, json) {
+            if (err || !json || !json.data) {
+              lines.push(prefix + " ❌ 登录失败，Cookie 已失效" + (err ? "（" + err + "）" : ""));
+              cb(lines);
+              return;
+            }
+
+            var nickname = json.data.nickname || "未知";
+            lines.push(prefix + "（" + nickname + "）");
+
+            getJson("https://drive-m.quark.cn/1/clouddrive/capacity/growth/info?pr=ucpro&fr=pc&uc_param_str=", cookie, function (err2, info) {
+              if (err2 || !info || !info.data || !info.data.cap_sign) {
+                lines.push("❌ 获取签到状态失败" + (err2 ? "（" + err2 + "）" : ""));
+                cb(lines);
+                return;
+              }
+
+              var cap = info.data.cap_sign;
+              var progress = cap.sign_progress;
+              var target = cap.sign_target;
+
+              if (cap.sign_daily) {
+                // 今日已签
+                lines.push("✅ 今日已签到 +" + mb(cap.sign_daily_reward) + "MB，连签进度 " + progress + "/" + target);
+                cb(lines);
+                return;
+              }
+
+              postJson("https://drive-m.quark.cn/1/clouddrive/capacity/growth/sign?pr=ucpro&fr=pc&uc_param_str=",
+                cookie, { sign_cyclic: true }, function (err3, res) {
+                  if (!err3 && res && res.data) {
+                    lines.push("✅ 签到成功 +" + mb(res.data.sign_daily_reward) + "MB，连签进度 " + (progress + 1) + "/" + target);
+                  } else {
+                    var msg = (res && res.message) || err3 || "未知错误";
+                    lines.push("❌ 签到失败：" + msg);
+                  }
+                  cb(lines);
+                });
+            });
+          });
+        }
+
+        /* ---------------- 主流程 ---------------- */
+        var cookies = splitAccounts(args.cookie);
+        if (!cookies.length) {
+          var tip = "❌ 未配置 Cookie\n请在覆写参数 COOKIE 中填入夸克 Cookie\n（浏览器登录 pan.quark.cn 后 F12 抓取，多账号用 && 分隔）";
+          log(tip);
+          push("夸克签到", tip);
+          done();
+          return;
+        }
+
+        log("共 " + cookies.length + " 个账号");
+        var all = [];
+        var i = 0;
+
+        // 顺序执行（JSC 无 setTimeout，不做账号间延迟）
+        (function next() {
+          if (i >= cookies.length) {
+            var body = all.join("\n");
+            log("\n" + body);
+            push("夸克签到", body);
+            done();
+            return;
+          }
+          var idx = ++i;
+          signOne(cookies[idx - 1], idx, function (lines) {
+            all = all.concat(lines);
+            next();
+          });
+        })();
+      })();
+
+cron:
+  script:
+    - name: quark-signin
+      cron: '${args.CRONEXP}'
+      timeout: 120
+      engine: jsc
+      argument: '{"cookie":${args.COOKIE|json},"notify":${args.NOTIFY|json}}'
