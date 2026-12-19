@@ -2,7 +2,7 @@
  * WPS Office Surge Panel 包装脚本
  * 特性：支持多任务通知汇总、拦截已签到/重复签到响应、秒出“今日已签到”并结束刷新状态
  */
-const SCRIPT_URL = "https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.js";
+const SCRIPT_URL = "https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/wps/wps.js"; // 指向 user_id 类型修复版（原上游 MaYIHEI 版有 Go unmarshal 报错）
 
 const PANEL_STYLE = {
   title: "WPS 签到",
