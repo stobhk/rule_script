@@ -3,226 +3,1226 @@ WPS_PC签到
 仅测试Quantumult-X，nodejs，其他自测
 2024-10-16 先这样写着能用，后期看情况再改
 2024-10-22 修改签到样式 将领取状态用数字1到7显示，空心①②③④⑤⑥⑦【未领取】，实心❶❷❸❹❺❻❼【已领取】
+*/
 
-脚本参考 @小 白脸
-https://t.me/NobyDa/896
-https://raw.githubusercontent.com/githubdulong/Script/master/WPS_checkin.js
-
-抓cookie(手机用qx，loon，surge等可以自动抓cookie，请自行配置)
-用手机或者电脑进入https://vip.wps.cn/home登录后，找到cookie里面的wps_sid，格式如下
-# 青龙环境变量     wps_pc_val = {"cookie":"wps_sid=xxxxxxxxxxxx"}
-
-======调试区|忽略======
-# ^https:\/\/(vip|account)(userinfo|\.wps\.cn\/p\/auth\/check)$ url script-request-header http://192.168.2.170:8080/wps.js
-======调试区|忽略======
-
-====================================
-[rewrite_local]
-^https:\/\/(vip|account)(userinfo|\.wps\.cn\/p\/auth\/check)$ url script-request-header https://raw.githubusercontent.com/wf021325/qx/master/task/wps.js
-
-[task_local]
-1 0 * * * https://raw.githubusercontent.com/wf021325/qx/master/task/wps.js, tag= WPS_PC签到, enabled=true
-
-[mitm]
-hostname = *.wps.cn
-====================================
+/**
+ * WPS · 每日签到 + 福利中心(打卡/抽奖/会员试用申请/限量爆款领取)+ 小程序每日打卡,送积分与会员时长
+ *
+ * 抓取:打开「WPS」APP → 进任意活动页(任务中心/福利中心)→ 自动触发 page_info,抓 wps_sid;多个账号切换登录后各抓一次
+ * 签到:cron 10 点触发,抢完限量爆款顺手做签到等其余任务,逐个串行、动作间随机间隔(细节见 README)
+ *
+ * @Author: MaYIHEI <https://github.com/MaYIHEI/paperclip>
+ * @Channel: Telegram 频道 https://t.me/mayihei
+ * @Updated: 2026-12-11
+ *
+ * ===== Loon =====
+ * [MITM]
+ * hostname = personal-act.wps.cn
+ * [Script]
+ * request if ${url} ~= /^https:\/\/personal-act\.wps\.cn\/activity-rubik\/activity\/page_info/i then script("https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.cookie.js") with tag="WPS Cookie", img_url="https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/wps.png"
+ * cron "0 10 * * *" then script("https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.js") with tag="WPS签到", img_url="https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/wps.png", timeout=300
+ *
+ * ===== Surge =====
+ * [MITM]
+ * hostname = personal-act.wps.cn
+ * [Script]
+ * WPS Cookie = type=http-request,pattern=^https:\/\/personal-act\.wps\.cn\/activity-rubik\/activity\/page_info,requires-body=false,max-size=0,script-path=https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.cookie.js,img-url=https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/wps.png
+ * WPS签到 = type=cron,cronexp=0 10 * * *,timeout=300,script-path=https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.js,img-url=https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/wps.png
+ *
+ * ===== Quantumult X =====
+ * [MITM]
+ * hostname = personal-act.wps.cn
+ * [rewrite_local]
+ * ^https:\/\/personal-act\.wps\.cn\/activity-rubik\/activity\/page_info url script-request-header https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.cookie.js
+ * [task_local]
+ * 0 10 * * * https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.js, tag=WPS签到, img-url=https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/wps.png, enabled=true
+ *
+ * ===== Stash =====
+ * cron:
+ *   script:
+ *     - name: WPS签到
+ *       cron: '0 10 * * *'
+ *       timeout: 300
+ * http:
+ *   mitm:
+ *     - "personal-act.wps.cn"
+ *   script:
+ *     - match: ^https:\/\/personal-act\.wps\.cn\/activity-rubik\/activity\/page_info
+ *       name: WPS Cookie
+ *       type: request
+ *       require-body: false
+ * script-providers:
+ *   WPS签到:
+ *     url: https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.js
+ *     interval: 86400
  */
-const $ = new Env("WPS_PC签到");
-const _key = 'wps_pc_val';
-const ckval = $.toObj(getEnv(_key));
-$.is_debug ='true-'
 
-$.messages = [];
-async function pushMsg(msg) {$.messages.push(msg.trimEnd()), $.log(msg.trimEnd());}
+const $ = new Env("WPS");
+
+// 签到合集开启「统一通知」时不单独弹通知,结果由签到汇总统一发送
+$.merge = typeof $argument === "string" ? /(^|&)merge=true(&|$)/.test($argument) : typeof $argument === "object" && !!$argument && $argument.merge === true; // Surge 传字符串,Loon 传对象
+// 签到明细:签到时把要弹的通知原文存进 wps_detail(一次运行弹多条就拼在一起),签到战报点开时显示;抓 Cookie 时不存;再跑只得到「今日已签」时战报仍显示上次的明细
+{
+    const post = $.msg.bind($), sent = [], run = Date.now(), capture = typeof $request !== "undefined" && !/^http:\/\/1\.1\.1\.1\/checkin\//.test($request.url);
+    $.msg = (t = "", s = "", b = "", ...o) => {
+        if (!capture) {
+            sent.push([s, b].filter(Boolean).join("\n"));
+            const get = (k) => { try { return JSON.parse($.getdata(k) || "null"); } catch (e) { return null; } };
+            const old = get("wps_detail"), st = get("wps_status");
+            // 上一次运行的明细留作 prev:再跑一次只得到「今日已签」、状态保留了上次的奖励时,战报显示 prev
+            const prev = old && old.r !== run ? (st && st.t >= (old.r || 0) ? { t: old.t, r: old.r, text: old.text } : old.prev) : old && old.prev;
+            $.setdata(JSON.stringify({ t: Date.now(), r: run, text: sent.join("\n\n").slice(0, 4000), prev }), "wps_detail");
+        }
+        return $.merge ? console.log([t, s, b].filter((x) => typeof x === "string" && x).join("\n")) : post(t, s, b, ...o);
+    };
+}
+
+const SCRIPT_VERSION = "2026-12-11.r3"; // 改一次 +1,确认拉到最新版
+$.log(`[INFO] 脚本版本 ${SCRIPT_VERSION}`);
+
+const CK_KEY = "wps_sid"; // 旧版单账号 / BoxJS 手填:下次运行时并入账号列表后清空
+const LIST_KEY = "wps_accounts"; // 账号列表 [{uid, sid}],按 uid 去重
+let curSid = ""; // 当前正在跑的账号
+
+// 任务开关:关闭才跳过(兼容字符串 "false"/"0" 与布尔 false,不同 BoxJS 存法都认);未设置=默认开启
+function taskOff(k) {
+    const v = $.getdata(k);
+    return v === false || v === 0 || v === "false" || v === "0";
+}
+
+// 调试日志:BoxJS 设 wps_debug=true 才打印接口原始响应(平时只看任务汇总)
+function debug(content) {
+    if (($.getdata("wps_debug") || "false") !== "true") return;
+    $.log(`[DEBUG] ${typeof content === "string" ? content : JSON.stringify(content)}`);
+}
+
+// 记录本次结果,供「签到汇总」:ok 正常 / cookie 需重新抓取 / fail 其他失败 / none 未使用
+function saveStatus(s, msg) {
+    msg = String(msg).slice(0, 100);
+    // 服务器明确提示登录过期的失败,按需要重新抓取处理
+    if (s === "fail" && /过期|重新登录|未登录|请登录|登录失效|登录已失效|token\s*(失效|过期|无效)|not\s*login/i.test(msg)) s = "cookie";
+    // 同一天已有带奖励的成功记录时,再次运行得到的「今日已签」不覆盖它的奖励文字,只合并本次的资产等信息
+    let keep = null;
+    if (s === "ok" && /^今日已/.test(msg)) {
+        const day = (t) => new Date(t + 8 * 3600 * 1000).toISOString().slice(0, 10);
+        let old = null;
+        try { old = JSON.parse($.getdata("wps_status") || "null"); } catch (e) {}
+        if (old && old.s === "ok" && !/^今日已/.test(old.msg) && day(old.t) === day(Date.now())) keep = old;
+    }
+    checkinReport("wps_status", keep ? keepReward(keep, { s, msg }) : { s, msg }, { name: "WPS", author: "MaYIHEI", open: "https://apps.apple.com/app/id599852710" });
+}
+
+// ===== 接口 =====
+const ISLOGIN = "https://account.wps.cn/api/v3/islogin";        // 动态取 user_id(脚本不硬编码任何账号信息)
+const ENC_KEY = "https://personal-bus.wps.cn/sign_in/v1/encrypt/key"; // 服务端全局公钥(所有用户共用,每次现拉)
+const DAY_INFO = "https://personal-bus.wps.cn/sign_in/v1/day_info";
+const SIGN_IN = "https://personal-bus.wps.cn/sign_in/v1/sign_in";
+const COMPONENT = "https://personal-act.wps.cn/activity-rubik/activity/component_action";
+const PAGE_INFO = "https://personal-act.wps.cn/activity-rubik/activity/page_info"; // 取组件当前状态(打卡序列 series_id 在此)
+
+// 小程序每日打卡(独立活动,与上面福利中心 H5 不同):info 取动态密钥 s_key,CONF 取动态盐 ss,clock_in 执行
+const CLOCK_INFO = "https://personal-bus.wps.cn/activity/clock_in/v1/info";
+const CLOCK_IN = "https://personal-bus.wps.cn/activity/clock_in/v1/clock_in";
+const CLOCK_REWARD = "https://personal-bus.wps.cn/activity/clock_in/v1/reward"; // 领取昨日打卡奖励(同套 Signature)
+const CLOCK_CONF = "https://personal-act.wpscdn.cn/srcapi/act/rubik-service/honeycomb-adapter/client/module-info?pid=113&mg_id=47736&id=48312";
+
+// ===== 福利中心活动「WPS618 天天领福利」的组件标识(活动换期需更新) =====
+const FLZX = { activity_number: "HD2025031721339450", page_number: "YM2025060910400185" };
+// page_info 必带的 position:真 app 用它定位「福利中心」页,缺了服务端会返回未带用户态的空渲染
+//(打卡的 sign_series_id 读不到 → 误判没序列 → 又新建序列从第 1 天起)。mk_key 是渠道追踪,留空即可。
+const FLZX_POSITION = "ios_flzx_grzxsdjg3001";
+// component_action(签到/领取)的 component_uniq_number 不需要 filter_params(实测不参与鉴权),故不带
+
+const COMPONENTS = {
+    // 福利中心打卡免费领会员
+    fragment: { component_number: "ZJ2025061815352884", component_node_id: "FN1769668388sb3w", type: 42 },
+    // 天天抽奖
+    lottery: { component_number: "ZJ2025092916519174", component_node_id: "FN1779447163CApn", type: 45, session_id: 3002 },
+    // 会员免费试用(瓜分奖品,次日开奖;每天可申领 2 次,先 preview 拿当天奖品再申领)
+    trial: { component_number: "ZJ2025041115207603", component_node_id: "FN1744359116PWbV", type: 32 },
+    // 限量爆款「每天10点可领·任选1个」(privilege_select,每天 1 次机会;优先抢超级会员)
+    hot: { component_number: "ZJ2025041115200788", component_node_id: "FN1744358694RbIn", type: 31 },
+};
+
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 WpsiOS/26.6.1";
+// 小程序打卡走微信小程序 UA(打卡接口在 personal-bus 域,不带 APP 的 Origin/Referer)
+const MINI_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.49(0x18003123) NetType/WIFI Language/zh_CN miniProgram";
+
+// 动作间隔(秒,[最小,最大] 每步独立取随机,各不相等):10 点抢完顺手把其余做了,模拟真人手动操作避风控
+const ACTION_GAP = [5, 10];
+
+$.results = []; // 各任务结果汇总,最后一条通知
+
+// 清除 cookie 开关(BoxJS 写 wps_clear=true)
+if (JSON.parse($.getdata("wps_clear") || "false")) {
+    $.setdata("", CK_KEY);
+    $.setdata("", LIST_KEY);
+    $.setdata("false", "wps_clear");
+    $.msg("WPS", "", "✅ Cookie 已清除，请重新抓取");
+    $.done();
+} else {
+    main().catch((e) => {
+        $.log(`[ERROR] 主流程异常: ${e}`);
+        saveStatus("fail", String(e));
+        $.msg("WPS", "❌ 运行异常", String(e));
+    }).finally(() => $.done());
+}
 
 async function main() {
-    intRSA();
-    const {result, msg, nickname} = await getUsername();
-    if(result=='ok'){
-        $.username = nickname;
-        //pushMsg(`用户: ${nickname}`);
-        await getBalance();
-        const t = await getsalt();
-        if (t) {
-            await signIn(t);
-        }
-    }else {
-        pushMsg(wps_msg(msg) ? wps_msg(msg) : result + '|' + msg);
+    const list = loadAccounts();
+    const legacy = $.getdata(CK_KEY) || "";
+    // 旧版单账号 / BoxJS 手填的 wps_sid:已在列表里就直接清掉,否则这次当作一个账号跑,登录有效后并入列表
+    if (legacy && list.some((a) => a.sid === legacy)) $.setdata("", CK_KEY);
+    const accs = list.map((a) => ({ uid: a.uid, sid: a.sid }));
+    if (legacy && !list.some((a) => a.sid === legacy)) accs.push({ uid: "", sid: legacy, legacy: true });
+    if (!accs.length) {
+        saveStatus("none", "未抓取 Cookie");
+        $.msg("WPS", "🚫 缺少 Cookie", "请先开启 cookie 抓取脚本,打开 WPS APP 进任意活动页停留 1 秒");
         return;
     }
-}
-// 获取用户名
-async function getUsername() {
-    url = 'https://account.wps.cn/p/auth/check';
-    headers = getHeaders();
-    return await httpRequest({url, body: '', headers, method: 'POST'});
-}
+    const multi = accs.length > 1;
+    $.log(`[INFO] 共 ${accs.length} 个账号`);
 
-// 获取余额
-async function getBalance() {
-    url = 'https://personal-act.wps.cn/wps_clock/v2/user';
-    headers = getHeaders();
-    const {result, data, msg} = await httpRequest({url, headers});
-    //pushMsg(`🏦已使用额度: ${data.cost / 3600}小时(${Math.floor(data.cost / 86400)})天`);
-    //pushMsg(`💰剩余额度: ${data.total / 3600}小时(${Math.floor(data.total / 86400)})天`);
-    $.使用情况 = `已用:${data.cost / 3600}小时(${Math.floor(data.cost / 86400)})天/剩余:${data.total / 3600}小时(${Math.floor(data.total / 86400)})天`
-    //pushMsg(`已用:${data.cost / 3600}小时(${Math.floor(data.cost / 86400)})天/剩余:${data.total / 3600}小时(${Math.floor(data.total / 86400)})天`)
-}
+    // 任务清单:每项可在 BoxJS 单独开关(默认开;关闭则整项跳过,连同它的随机间隔)。
+    // 10 点 cron 触发,逐个串行、动作间随机间隔(模拟真人,避风控)。
+    // 顺序讲究(两端时间需求相反):
+    //   ① 限量爆款放最前——库存少,10:00 窗口一开就得抢,晚了没了,绝不能让它等;多账号时先挨个号抢完爆款,再做其余任务;
+    //   ② 小程序打卡放最后——它走 personal-bus 域,整点 10:00:00 有后端尖峰偶发
+    //      invalid connection,排最后离尖峰最远(被前面任务自然往后挪几十秒),再叠加它
+    //      自带的「开头随机错峰 + 4 次退避重试」兜底(即便单独开它也靠这两层扛尖峰)。
+    const tasks = [
+        ["wps_task_trial", () => taskTrial()],
+        ["wps_task_signin", (a) => taskSignIn(a.uid)],
+        ["wps_task_fragment", () => taskFragment()],
+        ["wps_task_lottery", () => taskLottery()],
+        ["wps_task_clockin", () => taskClockIn()],
+    ];
+    // 打印每个开关实际读到的原始值(排查 BoxJS 是否生效:null=未设置默认开)
+    $.log(`[INFO] 任务开关 ${["wps_task_hot", ...tasks.map(([k]) => k)].map((k) => `${k.slice(9)}=${JSON.stringify($.getdata(k))}`).join(" ")}`);
 
-// 每天领取详情 和 签到使用的salt
-async function getsalt() {
-    url = 'https://personal-act.wps.cn/wps_clock/v2';
-    headers = getHeaders();
-    const {result, data, msg} = await httpRequest({url, headers});
-    if (result === 'ok') {
-        const {reward, todayReward, signStatus} = await formatRewardInfo(data)
-        //pushMsg(reward.join('\n')) // 每行显示每天的领取情况
-        pushMsg(`${$.username}[${$.time('yyyy-MM-dd', data.start * 1000)} 至 ${$.time('yyyy-MM-dd', data.end * 1000)}]\n${$.使用情况}\n签到详情:${signStatus}`)
-    } else (
-        pushMsg(wps_msg(msg) ? wps_msg(msg) : result + '|' + msg)
-    )
-    return data.t
-}
-//签到
-async function signIn(p) {
-    url = 'https://personal-act.wps.cn/wps_clock/v2';
-    body = 'double=0&v=12.1.0.18276&p=' + encodeURIComponent(RSA_Public_Encrypt(getNonce() + ';' + p)) + '&version=12.1.0.18276';
-    headers = getHeaders();
-    const {result, data, msg} = await httpRequest({url, body, headers});
-    let _msg = '签到：';
-    _msg += result === 'ok' ? '签到成功' : result === 'UserNotLogin' ? `${result}|请重新获取cookie` : (wps_msg(msg) ? wps_msg(msg) : result + '|' + msg);
-    pushMsg(_msg)
-}
-
-function getHeaders() {
-    return {
-        "accept": "application/json, text/plain, */*",
-        "accept-language": "zh-CN,zh;q=0.9",
-        "content-type": "application/x-www-form-urlencoded",
-        "user-agent": "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/104.0.5112.102 Safari/537.36 WpsOfficeApp/12.1.0.18276 (per,windows)",
-        "origin": "https://personal-act.wps.cn",
-        "cookie": $.cookie
+    // 切到某个账号:后续请求和任务结果都记在它名下
+    const use = (a) => { curSid = a.sid; $.results = a.results; };
+    // 第一轮:每个号校验登录 + 抢限量爆款
+    for (const a of accs) {
+        a.results = [];
+        a.ran = 0;
+        use(a);
+        a.state = await login(a);
+        a.label = a.uid ? `账号 ${maskUid(a.uid)}` : `账号 ${accs.indexOf(a) + 1}`;
+        if (a.state === "ok" && !taskOff("wps_task_hot")) { await taskHot(); a.ran++; }
     }
-}
+    if (!multi && accs[0].state === "ok") saveStatus("ok", "登录态有效");
+    // 第二轮:每个号做其余任务;一个号出错只记在它自己名下,不影响其他号
+    for (const a of accs) {
+        if (a.state !== "ok") continue;
+        use(a);
+        for (const [key, run] of tasks) {
+            if (taskOff(key)) continue;                      // BoxJS 关闭该任务 → 跳过
+            if (a.ran++ > 0) await sleep(jitter(ACTION_GAP)); // 任务间随机间隔避风控
+            await run(a); // 各任务自己兜住异常,只记在当前账号名下
+        }
+        if (!a.ran) $.results.push("ℹ️ 所有任务均已关闭(插件设置或 BoxJS)");
+    }
+    saveAccounts(list, accs);
 
-//格式化奖励信息
-async function formatRewardInfo(data) {
-    let todayReward, signStatus = '';
-    const reward = data.list.map(({status, times, selected, ext}) => {
-        // const {hour, name} = JSON.parse(ext)[0];
-        //selected && status && (todayReward = `获得${hour}小时会员`);//当天
-        signStatus += updateSignInStatus(times, status);//
-        //return `⌚️第${times}天🎁奖励${hour}小时会员🎊${status ? "已领取" : "未领取"}`;
-    });
-    return {reward, todayReward, signStatus};
-}
+    // 通知:结论 + 每个任务一行(多账号每个号一段);摘要:拿到的奖励(「任务 奖励」)+ 最后点名没完成的任务,各任务明细在通知和签到战报里
+    const item = (r) => { const [tag, ...rest] = r.replace(/^\S+\s*/, "").split(":"); return { tag, text: rest.join(":") }; };
+    for (const a of accs) {
+        if (a.state !== "ok") continue;
+        a.got = a.results.filter((r) => /^✅/.test(r)).map(item).map((x) => ({ tag: x.tag, prize: (x.text.match(/^成功\s*(.+)$/) || [])[1] })).filter((x) => x.prize && !/^[(（]/.test(x.prize)); // 「(新序列)」这类括号说明不算奖励
+        a.bad = a.results.filter((r) => /^(⚠️|❌)/.test(r)).map((r) => item(r).tag);
+    }
 
-// 将领取状态用符号显示，空心【未领取】，实心为【已领取】
-function updateSignInStatus(times, status) {
-    const symbols = [['①', '❶'], ['②', '❷'], ['③', '❸'], ['④', '❹'], ['⑤', '❺'], ['⑥', '❻'], ['⑦', '❼'], ['⑧', '❽'], ['⑨', '❾'], ['⑩', '❿'],
-        ['⑪', '⓫'], ['⑫', '⓬'], ['⑬', '⓭'], ['⑭', '⓮'], ['⑮', '⓯'],
-        ['⑯', '⓰'], ['⑰', '⓱'], ['⑱', '⓲'], ['⑲', '⓳'], ['⑳', '⓴']];
-    let symbol = status ? symbols[times - 1][1] : symbols[times - 1][0];
-    return symbol;
-}
-
-// 部分报错信息
-function wps_msg(msg) {
-    const messages = {
-        "userNotLogin": "灰灰提醒：请重新获取cookie",
-        "ErrorEncryption": "灰灰提醒：如果突然出现这个提示，那就是wps更新了算法",
-        "err param": "灰灰提醒：提交数据错误",
-        "CACHE_EMPTY": "灰灰提醒：验证码位空，请勿骚操作",
-        "ErrorHdid": "灰灰提醒：设备id错误",
-        "captcha invalid": "验证异常，请重新选择",
-        "points not match": "验证失败，请重新选择",
-        "ClockAgent": "今天此设备已签到过了！",
-        "ErrorHdidTodayDone": "今天此设备已签到过了！",
-        "ClientNeedUpgrade": "当前客户端版本过低，无法完成操作，请更新至最新版"
-    };
-    return messages[msg];
-}
-
-async function getCookie() {
-    if ($request && $request.method !== 'OPTIONS') {
-        const head = ObjectKeys2LowerCase($request.headers);
-        const ck = head['cookie'];
-        const wps_sid = getCookieValue(ck, 'wps_sid');
-        if (wps_sid) {
-            const ckVal = 'wps_sid=' + wps_sid;
-            $.setdata($.toStr({cookie: ckVal}), _key);
-            $.msg($.name, '获取ck成功🎉', ckVal);
+    if (!multi) {
+        const a = accs[0];
+        if (a.state === "cookie") {
+            saveStatus("cookie", "wps_sid 已过期");
+            $.msg("WPS", "🚫 登录态失效", "wps_sid 已过期,请重新抓取(打开 WPS 进活动页)");
+        } else if (a.state === "net") {
+            saveStatus("fail", "网络异常,未能校验登录态");
+            $.msg("WPS", "⚠️ 网络异常", "islogin 请求超时(非 Cookie 失效),稍后会自动重试或手动运行一次");
         } else {
-            $.msg($.name, '', '❌获取ck失败');
+            $.msg("WPS", a.bad.length ? `⚠️ ${a.bad.length} 项没完成` : "✅ 全部完成", a.results.join("\n")); // $.msg 已把汇总打到日志,不再重复 $.log
+            saveStatus("ok", [...a.got.map((x) => `${x.tag} ${x.prize}`), a.bad.length && `没完成:${a.bad.join("、")}`].filter(Boolean).join(" · ") || "任务已完成");
+        }
+        return;
+    }
+
+    const ok = accs.filter((a) => a.state === "ok"), cookie = accs.filter((a) => a.state === "cookie"), net = accs.filter((a) => a.state === "net");
+    const line = [ok.length && `✅ ${ok.length}`, cookie.length && `🚫 ${cookie.length} 需重抓`, net.length && `⚠️ ${net.length} 网络异常`].filter(Boolean).join(" · ");
+    const body = accs.map((a) => [`👤 ${a.label}`, ...(a.state === "cookie" ? ["🚫 wps_sid 已过期,请重新抓取(登录这个账号后进活动页)"]
+        : a.state === "net" ? ["⚠️ 网络异常,未能校验登录态(非 Cookie 失效)"] : a.results)].join("\n")).join("\n\n");
+    const notDone = ok.filter((a) => a.bad.length).length;
+    $.msg("WPS", `${accs.length} 个账号:${line}${notDone ? ` · ${notDone} 个有任务没完成` : ""}`, body);
+    saveStatus(cookie.length ? "cookie" : net.length ? "fail" : "ok", `${accs.length} 个账号:${line}`);
+}
+
+// 校验登录态并取 user_id(签到加密需要,不写进脚本)。返回 ok / cookie(服务端明确失效)/ net(网络问题)。
+// 关键:区分「网络超时(reject)」与「服务端明确返回非 ok(真失效)」——
+// 整点 cron 易撞网络抖动,网络错误重试一次自愈,绝不能误报成 cookie 失效让用户白重抓。
+async function login(a) {
+    let lastErr;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt > 0) await sleep(3000);
+        try {
+            const r = await httpReq("GET", ISLOGIN);
+            const j = JSON.parse(r.body);
+            if (j.result !== "ok" || !j.userid) {
+                // 服务端明确判失效 = 真·登录态失效,不重试
+                $.log(`[ERROR] islogin 非 ok: ${r.body.slice(0, 200)}`);
+                return "cookie";
+            }
+            a.uid = String(j.userid);
+            $.log(`[INFO] user_id 已获取(${maskUid(a.uid)})`);
+            return "ok";
+        } catch (e) {
+            lastErr = e; // 网络超时 / 连接失败 / 响应非 JSON → 值得重试
+            $.log(`[WARN] islogin 网络错误(${attempt + 1}/2): ${e}`);
         }
     }
+    // 重试后仍失败:是网络问题,不是 Cookie 失效——别误导用户去重抓
+    $.log(`[ERROR] islogin 重试后仍失败: ${lastErr}`);
+    return "net";
 }
 
-!(async () => {
-    if (typeof $request !== `undefined`) {
-        await getCookie();
-        return;
-    }
-    if (!ckval) {
-        sendMsg('❌请先获取cookie🎉')
-        return;
-    }
-    $.cookie = ckval.cookie
-    await main();
-})().catch((e) => $.messages.push(e.message || e) && $.logErr(e))
-    .finally(async () => {
-        await sendMsg($.messages.join('\n'));
-        $.done();
-    })
-
-// 随机字符
-function getNonce(){return Array.from({length:32},(r,n)=>12===n?"4":"0123456789abcdef"[Math.floor(16*Math.random())]).join("")};
-
-// 获取 cookie 指定 键值
-function getCookieValue(cookie,key){const cookies=cookie.split('; ');for(let cookie of cookies){const[k,v]=cookie.split('=');if(k===key){return v;}}return null;}
-
-//  headers 转小写
-function ObjectKeys2LowerCase(obj){return Object.fromEntries(Object.entries(obj).map(([k,v])=>[k.toLowerCase(),v]))};
-
-//  二次封装
-async function httpRequest(options) {
+function loadAccounts() {
     try {
-        options = options.url ? options : { url: options };
-        const _method = options?._method || ('body' in options ? 'post' : 'get');
-        const _respType = options?._respType || 'body';
-        const _timeout = options?._timeout || 15e3;
-        const _http = [
-            new Promise((_, reject) => setTimeout(() => reject(`⛔️ 请求超时: ${options['url']}`), _timeout)),
-            new Promise((resolve, reject) => {
-                //debug(options, '[Request]');
-                $[_method.toLowerCase()](options, (error, response, data) => {
-                    //debug(response, '[response]');
-                    debug(data, '[data]');
-                    error && $.log($.toStr(error));
-                    if (_respType !== 'all') {
-                        resolve($.toObj(response?.[_respType], response?.[_respType]));
-                    } else {
-                        resolve(response);
-                    }
-                })
-            })
-        ];
-        return await Promise.race(_http);
-    } catch (err) {
-        $.logErr(err);
+        const v = JSON.parse($.getdata(LIST_KEY) || "[]");
+        return Array.isArray(v) ? v.filter((a) => a && a.sid) : [];
+    } catch (e) { return []; }
+}
+
+// 旧版 wps_sid 登录有效 → 按 uid 并入列表(同号覆盖)并清空;已失效且列表里已有别的号 → 直接丢掉;网络异常 → 留着下次再并
+function saveAccounts(list, accs) {
+    const legacy = accs.find((a) => a.legacy);
+    if (!legacy) return;
+    if (legacy.state === "ok") {
+        const i = list.findIndex((a) => a.uid === legacy.uid);
+        if (i >= 0) list[i] = { uid: legacy.uid, sid: legacy.sid };
+        else list.push({ uid: legacy.uid, sid: legacy.sid });
+        $.setdata(JSON.stringify(list), LIST_KEY);
+        $.setdata("", CK_KEY);
+        $.log(`[INFO] 旧 Cookie 已并入账号列表,共 ${list.length} 个账号`);
+    } else if (legacy.state === "cookie" && list.length) {
+        $.setdata("", CK_KEY);
+        $.log("[INFO] 旧 Cookie 已失效,列表里已有账号,已清掉旧 Cookie");
     }
 }
 
-// debug
-function debug(content,title="debug"){let start=`┌---------------↓↓${title}↓↓---------------\n`;let end=`\n└---------------↑↑${$.time('HH:mm:ss')}↑↑---------------`;if($.is_debug==='true'){if(typeof content=="string"){$.log(start+content.replace(/\s+/g,'')+end);}else if(typeof content=="object"){$.log(start+$.toStr(content)+end);}}};
+function maskUid(uid) {
+    uid = String(uid);
+    return uid.length > 5 ? uid.slice(0, 3) + "***" + uid.slice(-2) : uid.slice(0, 1) + "***";
+}
 
-// 通知
-async function sendMsg(message){if(!message)return;try{if($.isNode()){try{var notify=require('./sendNotify');}catch(e){var notify=require('./utils/sendNotify');}await notify.sendNotify($.name,message);}else{$.msg($.name,'',message);}}catch(e){$.log(`\n\n-----${$.name}-----\n${message}`);}};
+// ============ 任务:每日签到(请求体加密)============
 
-// 读取环境变量
-function getEnv(...keys) {for (let key of keys) {var value = $.isNode() ? process.env[key] || process.env[key.toUpperCase()] || process.env[key.toLowerCase()] || $.getdata(key) : $.getdata(key);if (value) return value;}};
+async function taskSignIn(uid) {
+    const tag = "每日签到";
+    try {
+        // 已签则跳过
+        const di = await httpReq("GET", DAY_INFO);
+        const info = (JSON.parse(di.body).data || {}).info || {};
+        if (info.has_sign) {
+            $.results.push(`✅ ${tag}:已签到`);
+            return;
+        }
 
-//************RSA
-function intRSA(){RSA={};!function(exports){var window={},navigator={},dbits;Array.prototype.forEach||(Array.prototype.forEach=function(t,e){var i,r;if(null==this)throw new TypeError(" this is null or not defined");var n=Object(this),s=n.length>>>0;if("function"!=typeof t)throw new TypeError(t+" is not a function");for(arguments.length>1&&(i=e),r=0;r<s;){var o;r in n&&(o=n[r],t.call(i,o,r,n)),r++}});var canary=0xdeadbeefcafe,j_lm=15715070==(16777215&canary);function BigInteger(t,e,i){null!=t&&("number"==typeof t?this.fromNumber(t,e,i):null==e&&"string"!=typeof t?this.fromString(t,256):this.fromString(t,e))}function nbi(){return new BigInteger(null)}function am1(t,e,i,r,n,s){for(;--s>=0;){var o=e*this[t++]+i[r]+n;n=Math.floor(o/67108864),i[r++]=67108863&o}return n}function am2(t,e,i,r,n,s){for(var o=32767&e,h=e>>15;--s>=0;){var a=32767&this[t],u=this[t++]>>15,p=h*a+u*o;n=((a=o*a+((32767&p)<<15)+i[r]+(1073741823&n))>>>30)+(p>>>15)+h*u+(n>>>30),i[r++]=1073741823&a}return n}function am3(t,e,i,r,n,s){for(var o=16383&e,h=e>>14;--s>=0;){var a=16383&this[t],u=this[t++]>>14,p=h*a+u*o;n=((a=o*a+((16383&p)<<14)+i[r]+n)>>28)+(p>>14)+h*u,i[r++]=268435455&a}return n}j_lm&&"Microsoft Internet Explorer"==navigator.appName?(BigInteger.prototype.am=am2,dbits=30):j_lm&&"Netscape"!=navigator.appName?(BigInteger.prototype.am=am1,dbits=26):(BigInteger.prototype.am=am3,dbits=28),BigInteger.prototype.DB=dbits,BigInteger.prototype.DM=(1<<dbits)-1,BigInteger.prototype.DV=1<<dbits;var BI_FP=52;BigInteger.prototype.FV=Math.pow(2,BI_FP),BigInteger.prototype.F1=BI_FP-dbits,BigInteger.prototype.F2=2*dbits-BI_FP;var BI_RM="0123456789abcdefghijklmnopqrstuvwxyz",BI_RC=new Array,rr,vv;for(rr="0".charCodeAt(0),vv=0;vv<=9;++vv)BI_RC[rr++]=vv;for(rr="a".charCodeAt(0),vv=10;vv<36;++vv)BI_RC[rr++]=vv;for(rr="A".charCodeAt(0),vv=10;vv<36;++vv)BI_RC[rr++]=vv;function int2char(t){return BI_RM.charAt(t)}function intAt(t,e){var i=BI_RC[t.charCodeAt(e)];return null==i?-1:i}function bnpCopyTo(t){for(var e=this.t-1;e>=0;--e)t[e]=this[e];t.t=this.t,t.s=this.s}function bnpFromInt(t){this.t=1,this.s=t<0?-1:0,t>0?this[0]=t:t<-1?this[0]=t+this.DV:this.t=0}function nbv(t){var e=nbi();return e.fromInt(t),e}function bnpFromString(t,e){var i;if(16==e)i=4;else if(8==e)i=3;else if(256==e)i=8;else if(2==e)i=1;else if(32==e)i=5;else{if(4!=e)return void this.fromRadix(t,e);i=2}this.t=0,this.s=0;for(var r=t.length,n=!1,s=0;--r>=0;){var o=8==i?255&t[r]:intAt(t,r);o<0?"-"==t.charAt(r)&&(n=!0):(n=!1,0==s?this[this.t++]=o:s+i>this.DB?(this[this.t-1]|=(o&(1<<this.DB-s)-1)<<s,this[this.t++]=o>>this.DB-s):this[this.t-1]|=o<<s,(s+=i)>=this.DB&&(s-=this.DB))}8==i&&0!=(128&t[0])&&(this.s=-1,s>0&&(this[this.t-1]|=(1<<this.DB-s)-1<<s)),this.clamp(),n&&BigInteger.ZERO.subTo(this,this)}function bnpClamp(){for(var t=this.s&this.DM;this.t>0&&this[this.t-1]==t;)--this.t}function bnToString(t){if(this.s<0)return"-"+this.negate().toString(t);var e;if(16==t)e=4;else if(8==t)e=3;else if(2==t)e=1;else if(32==t)e=5;else{if(4!=t)return this.toRadix(t);e=2}var i,r=(1<<e)-1,n=!1,s="",o=this.t,h=this.DB-o*this.DB%e;if(o-- >0)for(h<this.DB&&(i=this[o]>>h)>0&&(n=!0,s=int2char(i));o>=0;)h<e?(i=(this[o]&(1<<h)-1)<<e-h,i|=this[--o]>>(h+=this.DB-e)):(i=this[o]>>(h-=e)&r,h<=0&&(h+=this.DB,--o)),i>0&&(n=!0),n&&(s+=int2char(i));return n?s:"0"}function bnNegate(){var t=nbi();return BigInteger.ZERO.subTo(this,t),t}function bnAbs(){return this.s<0?this.negate():this}function bnCompareTo(t){var e=this.s-t.s;if(0!=e)return e;var i=this.t;if(0!=(e=i-t.t))return this.s<0?-e:e;for(;--i>=0;)if(0!=(e=this[i]-t[i]))return e;return 0}function nbits(t){var e,i=1;return 0!=(e=t>>>16)&&(t=e,i+=16),0!=(e=t>>8)&&(t=e,i+=8),0!=(e=t>>4)&&(t=e,i+=4),0!=(e=t>>2)&&(t=e,i+=2),0!=(e=t>>1)&&(t=e,i+=1),i}function bnBitLength(){return this.t<=0?0:this.DB*(this.t-1)+nbits(this[this.t-1]^this.s&this.DM)}function bnpDLShiftTo(t,e){var i;for(i=this.t-1;i>=0;--i)e[i+t]=this[i];for(i=t-1;i>=0;--i)e[i]=0;e.t=this.t+t,e.s=this.s}function bnpDRShiftTo(t,e){for(var i=t;i<this.t;++i)e[i-t]=this[i];e.t=Math.max(this.t-t,0),e.s=this.s}function bnpLShiftTo(t,e){var i,r=t%this.DB,n=this.DB-r,s=(1<<n)-1,o=Math.floor(t/this.DB),h=this.s<<r&this.DM;for(i=this.t-1;i>=0;--i)e[i+o+1]=this[i]>>n|h,h=(this[i]&s)<<r;for(i=o-1;i>=0;--i)e[i]=0;e[o]=h,e.t=this.t+o+1,e.s=this.s,e.clamp()}function bnpRShiftTo(t,e){e.s=this.s;var i=Math.floor(t/this.DB);if(i>=this.t)e.t=0;else{var r=t%this.DB,n=this.DB-r,s=(1<<r)-1;e[0]=this[i]>>r;for(var o=i+1;o<this.t;++o)e[o-i-1]|=(this[o]&s)<<n,e[o-i]=this[o]>>r;r>0&&(e[this.t-i-1]|=(this.s&s)<<n),e.t=this.t-i,e.clamp()}}function bnpSubTo(t,e){for(var i=0,r=0,n=Math.min(t.t,this.t);i<n;)r+=this[i]-t[i],e[i++]=r&this.DM,r>>=this.DB;if(t.t<this.t){for(r-=t.s;i<this.t;)r+=this[i],e[i++]=r&this.DM,r>>=this.DB;r+=this.s}else{for(r+=this.s;i<t.t;)r-=t[i],e[i++]=r&this.DM,r>>=this.DB;r-=t.s}e.s=r<0?-1:0,r<-1?e[i++]=this.DV+r:r>0&&(e[i++]=r),e.t=i,e.clamp()}function bnpMultiplyTo(t,e){var i=this.abs(),r=t.abs(),n=i.t;for(e.t=n+r.t;--n>=0;)e[n]=0;for(n=0;n<r.t;++n)e[n+i.t]=i.am(0,r[n],e,n,0,i.t);e.s=0,e.clamp(),this.s!=t.s&&BigInteger.ZERO.subTo(e,e)}function bnpSquareTo(t){for(var e=this.abs(),i=t.t=2*e.t;--i>=0;)t[i]=0;for(i=0;i<e.t-1;++i){var r=e.am(i,e[i],t,2*i,0,1);(t[i+e.t]+=e.am(i+1,2*e[i],t,2*i+1,r,e.t-i-1))>=e.DV&&(t[i+e.t]-=e.DV,t[i+e.t+1]=1)}t.t>0&&(t[t.t-1]+=e.am(i,e[i],t,2*i,0,1)),t.s=0,t.clamp()}function bnpDivRemTo(t,e,i){var r=t.abs();if(!(r.t<=0)){var n=this.abs();if(n.t<r.t)return null!=e&&e.fromInt(0),void(null!=i&&this.copyTo(i));null==i&&(i=nbi());var s=nbi(),o=this.s,h=t.s,a=this.DB-nbits(r[r.t-1]);a>0?(r.lShiftTo(a,s),n.lShiftTo(a,i)):(r.copyTo(s),n.copyTo(i));var u=s.t,p=s[u-1];if(0!=p){var c=p*(1<<this.F1)+(u>1?s[u-2]>>this.F2:0),g=this.FV/c,l=(1<<this.F1)/c,f=1<<this.F2,d=i.t,b=d-u,v=null==e?nbi():e;for(s.dlShiftTo(b,v),i.compareTo(v)>=0&&(i[i.t++]=1,i.subTo(v,i)),BigInteger.ONE.dlShiftTo(u,v),v.subTo(s,s);s.t<u;)s[s.t++]=0;for(;--b>=0;){var y=i[--d]==p?this.DM:Math.floor(i[d]*g+(i[d-1]+f)*l);if((i[d]+=s.am(0,y,i,b,0,u))<y)for(s.dlShiftTo(b,v),i.subTo(v,i);i[d]<--y;)i.subTo(v,i)}null!=e&&(i.drShiftTo(u,e),o!=h&&BigInteger.ZERO.subTo(e,e)),i.t=u,i.clamp(),a>0&&i.rShiftTo(a,i),o<0&&BigInteger.ZERO.subTo(i,i)}}}function bnMod(t){var e=nbi();return this.abs().divRemTo(t,null,e),this.s<0&&e.compareTo(BigInteger.ZERO)>0&&t.subTo(e,e),e}function Classic(t){this.m=t}function cConvert(t){return t.s<0||t.compareTo(this.m)>=0?t.mod(this.m):t}function cRevert(t){return t}function cReduce(t){t.divRemTo(this.m,null,t)}function cMulTo(t,e,i){t.multiplyTo(e,i),this.reduce(i)}function cSqrTo(t,e){t.squareTo(e),this.reduce(e)}function bnpInvDigit(){if(this.t<1)return 0;var t=this[0];if(0==(1&t))return 0;var e=3&t;return(e=(e=(e=(e=e*(2-(15&t)*e)&15)*(2-(255&t)*e)&255)*(2-((65535&t)*e&65535))&65535)*(2-t*e%this.DV)%this.DV)>0?this.DV-e:-e}function Montgomery(t){this.m=t,this.mp=t.invDigit(),this.mpl=32767&this.mp,this.mph=this.mp>>15,this.um=(1<<t.DB-15)-1,this.mt2=2*t.t}function montConvert(t){var e=nbi();return t.abs().dlShiftTo(this.m.t,e),e.divRemTo(this.m,null,e),t.s<0&&e.compareTo(BigInteger.ZERO)>0&&this.m.subTo(e,e),e}function montRevert(t){var e=nbi();return t.copyTo(e),this.reduce(e),e}function montReduce(t){for(;t.t<=this.mt2;)t[t.t++]=0;for(var e=0;e<this.m.t;++e){var i=32767&t[e],r=i*this.mpl+((i*this.mph+(t[e]>>15)*this.mpl&this.um)<<15)&t.DM;for(t[i=e+this.m.t]+=this.m.am(0,r,t,e,0,this.m.t);t[i]>=t.DV;)t[i]-=t.DV,t[++i]++}t.clamp(),t.drShiftTo(this.m.t,t),t.compareTo(this.m)>=0&&t.subTo(this.m,t)}function montSqrTo(t,e){t.squareTo(e),this.reduce(e)}function montMulTo(t,e,i){t.multiplyTo(e,i),this.reduce(i)}function bnpIsEven(){return 0==(this.t>0?1&this[0]:this.s)}function bnpExp(t,e){if(t>4294967295||t<1)return BigInteger.ONE;var i=nbi(),r=nbi(),n=e.convert(this),s=nbits(t)-1;for(n.copyTo(i);--s>=0;)if(e.sqrTo(i,r),(t&1<<s)>0)e.mulTo(r,n,i);else{var o=i;i=r,r=o}return e.revert(i)}function bnModPowInt(t,e){var i;return i=t<256||e.isEven()?new Classic(e):new Montgomery(e),this.exp(t,i)}function bnClone(){var t=nbi();return this.copyTo(t),t}function bnIntValue(){if(this.s<0){if(1==this.t)return this[0]-this.DV;if(0==this.t)return-1}else{if(1==this.t)return this[0];if(0==this.t)return 0}return(this[1]&(1<<32-this.DB)-1)<<this.DB|this[0]}function bnByteValue(){return 0==this.t?this.s:this[0]<<24>>24}function bnShortValue(){return 0==this.t?this.s:this[0]<<16>>16}function bnpChunkSize(t){return Math.floor(Math.LN2*this.DB/Math.log(t))}function bnSigNum(){return this.s<0?-1:this.t<=0||1==this.t&&this[0]<=0?0:1}function bnpToRadix(t){if(null==t&&(t=10),0==this.signum()||t<2||t>36)return"0";var e=this.chunkSize(t),i=Math.pow(t,e),r=nbv(i),n=nbi(),s=nbi(),o="";for(this.divRemTo(r,n,s);n.signum()>0;)o=(i+s.intValue()).toString(t).substr(1)+o,n.divRemTo(r,n,s);return s.intValue().toString(t)+o}function bnpFromRadix(t,e){this.fromInt(0),null==e&&(e=10);for(var i=this.chunkSize(e),r=Math.pow(e,i),n=!1,s=0,o=0,h=0;h<t.length;++h){var a=intAt(t,h);a<0?"-"==t.charAt(h)&&0==this.signum()&&(n=!0):(o=e*o+a,++s>=i&&(this.dMultiply(r),this.dAddOffset(o,0),s=0,o=0))}s>0&&(this.dMultiply(Math.pow(e,s)),this.dAddOffset(o,0)),n&&BigInteger.ZERO.subTo(this,this)}function bnpFromNumber(t,e,i){if("number"==typeof e)if(t<2)this.fromInt(1);else for(this.fromNumber(t,i),this.testBit(t-1)||this.bitwiseTo(BigInteger.ONE.shiftLeft(t-1),op_or,this),this.isEven()&&this.dAddOffset(1,0);!this.isProbablePrime(e);)this.dAddOffset(2,0),this.bitLength()>t&&this.subTo(BigInteger.ONE.shiftLeft(t-1),this);else{var r=new Array,n=7&t;r.length=1+(t>>3),e.nextBytes(r),n>0?r[0]&=(1<<n)-1:r[0]=0,this.fromString(r,256)}}function bnToByteArray(){var t=this.t,e=new Array;e[0]=this.s;var i,r=this.DB-t*this.DB%8,n=0;if(t-- >0)for(r<this.DB&&(i=this[t]>>r)!=(this.s&this.DM)>>r&&(e[n++]=i|this.s<<this.DB-r);t>=0;)r<8?(i=(this[t]&(1<<r)-1)<<8-r,i|=this[--t]>>(r+=this.DB-8)):(i=this[t]>>(r-=8)&255,r<=0&&(r+=this.DB,--t)),0!=(128&i)&&(i|=-256),0==n&&(128&this.s)!=(128&i)&&++n,(n>0||i!=this.s)&&(e[n++]=i);return e}function bnEquals(t){return 0==this.compareTo(t)}function bnMin(t){return this.compareTo(t)<0?this:t}function bnMax(t){return this.compareTo(t)>0?this:t}function bnpBitwiseTo(t,e,i){var r,n,s=Math.min(t.t,this.t);for(r=0;r<s;++r)i[r]=e(this[r],t[r]);if(t.t<this.t){for(n=t.s&this.DM,r=s;r<this.t;++r)i[r]=e(this[r],n);i.t=this.t}else{for(n=this。s&this。DM,r=s;r<t.t;++r)i[r]=e(n,t[r]);i.t=t.t}i.s=e(this。s,t.s),i.clamp()}function op_and(t，e){return t&e}function bnAnd(t){var e=nbi();return this.bitwiseTo(t,op_and,e),e}function op_or(t,e){return t|e}function bnOr(t){var e=nbi();return this。bitwiseTo(t,op_or,e),e}function op_xor(t,e){return t^e}function bnXor(t){var e=nbi();return this.bitwiseTo(t,op_xor,e),e}function op_andnot(t,e){return t&~e}function bnAndNot(t){var e=nbi();return this.bitwiseTo(t,op_andnot,e),e}function bnNot(){for(var t=nbi()，e=0;e<this.t;++e)t[e]=this。DM&~this[e];return t.t=this.t,t.s=~this.s,t}function bnShiftLeft(t){var e=nbi();return t<0?this.rShiftTo(-t,e):this。lShiftTo(t,e),e}function bnShiftRight(t){var e=nbi();return t<0?this。lShiftTo(-t,e):this。rShiftTo(t,e),e}function lbit(t){if(0==t)return-1;var e=0;return 0==(65535&t)&&(t>>=16,e+=16)，0==(255&t)&&(t>>=8,e+=8),0==(15&t)&&(t>>=4,e+=4)，0==(3&t)&&(t>>=2,e+=2)，0==(1&t)&&++e,e}function bnGetLowestSetBit(){for(var t=0;t<this。t;++t)if(0!=this[t])return t*this。DB+lbit(this[t]);return this。s<0?this。t*this。DB:-1}function cbit(t){for(var e=0;0!=t;)t&=t-1,++e;return e}function bnBitCount(){for(var t=0,e=this.s&this。DM，i=0;i<this。t;++i)t+=cbit(this[i]^e);return t}function bnTestBit(t){var e=Math.floor(t/this.DB);return e>=this.t?0!=this.s:0!=(this[e]&1<<t%this.DB)}function bnpChangeBit(t，e){var i=BigInteger.ONE。shiftLeft(t);return this.bitwiseTo(i,e,i),i}function bnSetBit(t){return this.changeBit(t,op_or)}function bnClearBit(t){return this。changeBit(t,op_andnot)}function bnFlipBit(t){return this.changeBit(t,op_xor)}function bnpAddTo(t,e){for(var i=0,r=0，n=Math.min(t.t,this。t);i<n;)r+=this[i]+t[i],e[i++]=r&this。DM,r>>=this。DB;if(t.t<this.t){for(r+=t.s;i<this.t;)r+=this[i],e[i++]=r&this。DM,r>>=this。DB;r+=this.s}else{for(r+=this。s;i<t.t;)r+=t[i],e[i++]=r&this.DM,r>>=this.DB;r+=t.s}e.s=r<0?-1:0,r>0?e[i++]=r:r<-1&&(e[i++]=this。DV+r),e.t=i,e.clamp()}function bnAdd(t){var e=nbi();return this.addTo(t,e),e}function bnSubtract(t){var e=nbi();return this.subTo(t,e),e}function bnMultiply(t){var e=nbi();return this.multiplyTo(t,e),e}function bnSquare(){var t=nbi();return this。squareTo(t),t}function bnDivide(t){var e=nbi();return this.divRemTo(t,e,null),e}function bnRemainder(t){var e=nbi();return this。divRemTo(t,null,e),e}function bnDivideAndRemainder(t){var e=nbi(),i=nbi();return this.divRemTo(t,e,i)，new Array(e,i)}function bnpDMultiply(t){this[this。t]=this.am(0,t-1，this，0，0,this.t),++this.t，this.clamp()}function bnpDAddOffset(t，e){if(0!=t){for(;this。t<=e;)this[this。t++]=0;for(this[e]+=t;this[e]>=this。DV;)this[e]-=this。DV,++e>=this。t&&(this[this。t++]=0),++this[e]}}function NullExp(){}function nNop(t){return t}function nMulTo(t，e,i){t.multiplyTo(e,i)}function nSqrTo(t，e){t.squareTo(e)}function bnPow(t){return this.exp(t,new NullExp)}function bnpMultiplyLowerTo(t，e，i){var r，n=Math.min(this。t+t.t,e);for(i.s=0,i.t=n;n>0;)i[--n]=0;for(r=i.t-this.t;n<r;++n)i[n+this。t]=this.am(0,t[n],i,n,0,this。t);for(r=Math.min(t.t,e);n<r;++n)this。am(0,t[n],i,n,0,e-n);i.clamp()}function bnpMultiplyUpperTo(t，e，i){--e;var r=i。t=this.t+t.t-e;for(i.s=0;--r>=0;)i[r]=0;for(r=Math.max(e-this.t，0);r<t.t;++r)i[this。t+r-e]=this.am(e-r,t[r],i,0,0,this。t+r-e);i.clamp(),i.drShiftTo(1,i)}function Barrett(t){this。r2=nbi()，this。q3=nbi(),BigInteger.ONE.dlShiftTo(2*t.t,this.r2)，this.mu=this.r2.divide(t),this。m=t}function barrettConvert(t){if(t.s<0||t.t>2*this.m.t)return t.mod(this。m);if(t.compareTo(this.m)<0)return t;var e=nbi();return t.copyTo(e),this.reduce(e),e}function barrettRevert(t){return t}function barrettReduce(t){for(t.drShiftTo(this。m.t-1,this.r2),t.t>this.m.t+1&&(t.t=this.m.t+1,t.clamp()),this.mu.multiplyUpperTo(this.r2,this.m.t+1,this.q3),this.m.multiplyLowerTo(this.q3,this.m.t+1,this.r2);t.compareTo(this.r2)<0;)t.dAddOffset(1,this.m.t+1);for(t.subTo(this.r2,t);t.compareTo(this.m)>=0;)t.subTo(this.m,t)}function barrettSqrTo(t,e){t.squareTo(e),this.reduce(e)}function barrettMulTo(t,e,i){t.multiplyTo(e,i),this.reduce(i)}function bnModPow(t,e){var i,r,n=t.bitLength(),s=nbv(1);if(n<=0)return s;i=n<18?1:n<48?3:n<144?4:n<768?5:6,r=n<8?new Classic(e):e.isEven()?new Barrett(e):new Montgomery(e);var o=new Array,h=3,a=i-1,u=(1<<i)-1;if(o[1]=r.convert(this),i>1){var p=nbi();for(r.sqrTo(o[1],p);h<=u;)o[h]=nbi(),r.mulTo(p,o[h-2],o[h]),h+=2}var c,g,l=t.t-1,f=!0,d=nbi();for(n=nbits(t[l])-1;l>=0;){for(n>=a?c=t[l]>>n-a&u:(c=(t[l]&(1<<n+1)-1)<<a-n,l>0&&(c|=t[l-1]>>this.DB+n-a)),h=i;0==(1&c);)c>>=1,--h;if((n-=h)<0&&(n+=this.DB,--l),f)o[c].copyTo(s),f=!1;else{for(;h>1;)r.sqrTo(s,d),r.sqrTo(d,s),h-=2;h>0?r.sqrTo(s,d):(g=s,s=d,d=g),r.mulTo(d,o[c],s)}for(;l>=0&&0==(t[l]&1<<n);)r.sqrTo(s,d),g=s,s=d,d=g,--n<0&&(n=this.DB-1,--l)}return r.revert(s)}function bnGCD(t){var e=this.s<0?this.negate():this.clone(),i=t.s<0?t.negate():t.clone();if(e.compareTo(i)<0){var r=e;e=i,i=r}var n=e.getLowestSetBit(),s=i.getLowestSetBit();if(s<0)return e;for(n<s&&(s=n),s>0&&(e.rShiftTo(s,e),i.rShiftTo(s,i));e.signum()>0;)(n=e.getLowestSetBit())>0&&e.rShiftTo(n,e),(n=i.getLowestSetBit())>0&&i.rShiftTo(n,i),e.compareTo(i)>=0?(e.subTo(i,e),e.rShiftTo(1,e)):(i.subTo(e,i),i.rShiftTo(1,i));return s>0&&i.lShiftTo(s,i),i}function bnpModInt(t){if(t<=0)return 0;var e=this.DV%t,i=this.s<0?t-1:0;if(this.t>0)if(0==e)i=this[0]%t;else for(var r=this.t-1;r>=0;--r)i=(e*i+this[r])%t;return i}function bnModInverse(t){var e=t.isEven();if(this.isEven()&&e||0==t.signum())return BigInteger.ZERO;for(var i=t.clone(),r=this.clone(),n=nbv(1),s=nbv(0),o=nbv(0),h=nbv(1);0!=i.signum();){for(;i.isEven();)i.rShiftTo(1,i),e?(n.isEven()&&s.isEven()||(n.addTo(this,n),s.subTo(t,s)),n.rShiftTo(1,n)):s.isEven()||s.subTo(t,s),s.rShiftTo(1,s);for(;r.isEven();)r.rShiftTo(1,r),e?(o.isEven()&&h.isEven()||(o.addTo(this,o),h.subTo(t,h)),o.rShiftTo(1,o)):h.isEven()||h.subTo(t,h),h.rShiftTo(1,h);i.compareTo(r)>=0?(i.subTo(r,i),e&&n.subTo(o,n),s.subTo(h,s)):(r.subTo(i,r),e&&o.subTo(n,o),h.subTo(s,h))}return 0!=r.compareTo(BigInteger.ONE)?BigInteger.ZERO:h.compareTo(t)>=0?h.subtract(t):h.signum()<0?(h.addTo(t,h),h.signum()<0?h.add(t):h):h}Classic.prototype.convert=cConvert,Classic.prototype.revert=cRevert,Classic.prototype.reduce=cReduce,Classic.prototype.mulTo=cMulTo,Classic.prototype.sqrTo=cSqrTo,Montgomery.prototype.convert=montConvert,Montgomery.prototype.revert=montRevert,Montgomery.prototype.reduce=montReduce,Montgomery.prototype.mulTo=montMulTo,Montgomery.prototype.sqrTo=montSqrTo,BigInteger.prototype.copyTo=bnpCopyTo,BigInteger.prototype.fromInt=bnpFromInt,BigInteger.prototype.fromString=bnpFromString,BigInteger.prototype.clamp=bnpClamp,BigInteger.prototype.dlShiftTo=bnpDLShiftTo,BigInteger.prototype.drShiftTo=bnpDRShiftTo,BigInteger.prototype.lShiftTo=bnpLShiftTo,BigInteger.prototype.rShiftTo=bnpRShiftTo,BigInteger.prototype.subTo=bnpSubTo,BigInteger.prototype.multiplyTo=bnpMultiplyTo,BigInteger.prototype.squareTo=bnpSquareTo,BigInteger.prototype.divRemTo=bnpDivRemTo,BigInteger.prototype.invDigit=bnpInvDigit,BigInteger.prototype.isEven=bnpIsEven,BigInteger.prototype.exp=bnpExp,BigInteger.prototype.toString=bnToString,BigInteger.prototype.negate=bnNegate,BigInteger.prototype.abs=bnAbs,BigInteger.prototype.compareTo=bnCompareTo,BigInteger.prototype.bitLength=bnBitLength,BigInteger.prototype.mod=bnMod,BigInteger.prototype.modPowInt=bnModPowInt,BigInteger.ZERO=nbv(0),BigInteger.ONE=nbv(1),NullExp.prototype.convert=nNop,NullExp.prototype.revert=nNop,NullExp.prototype.mulTo=nMulTo,NullExp.prototype.sqrTo=nSqrTo,Barrett.prototype.convert=barrettConvert,Barrett.prototype.revert=barrettRevert,Barrett.prototype.reduce=barrettReduce,Barrett.prototype.mulTo=barrettMulTo,Barrett.prototype.sqrTo=barrettSqrTo;var lowprimes=[2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53,59,61,67,71,73,79,83,89,97,101,103,107,109,113,127,131,137,139,149,151,157,163,167,173,179,181,191,193,197,199,211,223,227,229,233,239,241,251,257,263,269,271,277,281,283,293,307,311,313,317,331,337,347,349,353,359,367,373,379,383,389,397,401,409,419,421,431,433,439,443,449,457,461,463,467,479,487,491,499,503,509,521,523,541,547,557,563,569,571,577,587,593,599,601,607,613,617,619,631,641,643,647,653,659,661,673,677,683,691,701,709,719,727,733,739,743,751,757,761,769,773,787,797,809,811,821,823,827,829,839,853,857,859,863,877,881,883,887,907,911,919,929,937,941,947,953,967,971,977,983,991,997],lplim=(1<<26)/lowprimes[lowprimes.length-1];function bnIsProbablePrime(t){var e,i=this.abs();if(1==i.t&&i[0]<=lowprimes[lowprimes.length-1]){for(e=0;e<lowprimes.length;++e)if(i[0]==lowprimes[e])return!0;return!1}if(i.isEven())return!1;for(e=1;e<lowprimes.length;){for(var r=lowprimes[e],n=e+1;n<lowprimes.length&&r<lplim;)r*=lowprimes[n++];for(r=i.modInt(r);e<n;)if(r%lowprimes[e++]==0)return!1}return i.millerRabin(t)}function bnpMillerRabin(t){var e=this.subtract(BigInteger.ONE),i=e.getLowestSetBit();if(i<=0)return!1;var r=e.shiftRight(i);(t=t+1>>1)>lowprimes.length&&(t=lowprimes.length);for(var n=nbi(),s=0;s<t;++s){n.fromInt(lowprimes[Math.floor(Math.random()*lowprimes.length)]);var o=n.modPow(r,this);if(0!=o.compareTo(BigInteger.ONE)&&0!=o.compareTo(e)){for(var h=1;h++<i&&0!=o.compareTo(e);)if(0==(o=o.modPowInt(2,this)).compareTo(BigInteger.ONE))return!1;if(0!=o.compareTo(e))return!1}}return!0}function Arcfour(){this.i=0,this.j=0,this.S=new Array}function ARC4init(t){var e,i,r;for(e=0;e<256;++e)this.S[e]=e;for(i=0,e=0;e<256;++e)i=i+this.S[e]+t[e%t.length]&255,r=this.S[e],this.S[e]=this.S[i],this.S[i]=r;this.i=0,this.j=0}function ARC4next(){var t;return this.i=this.i+1&255,this.j=this.j+this.S[this.i]&255,t=this.S[this.i],this.S[this.i]=this.S[this.j],this.S[this.j]=t,this.S[t+this.S[this.i]&255]}function prng_newstate(){return new Arcfour}BigInteger.prototype.chunkSize=bnpChunkSize,BigInteger.prototype.toRadix=bnpToRadix,BigInteger.prototype.fromRadix=bnpFromRadix,BigInteger.prototype.fromNumber=bnpFromNumber,BigInteger.prototype.bitwiseTo=bnpBitwiseTo,BigInteger.prototype.changeBit=bnpChangeBit,BigInteger.prototype.addTo=bnpAddTo,BigInteger.prototype.dMultiply=bnpDMultiply,BigInteger.prototype.dAddOffset=bnpDAddOffset,BigInteger.prototype.multiplyLowerTo=bnpMultiplyLowerTo,BigInteger.prototype.multiplyUpperTo=bnpMultiplyUpperTo,BigInteger.prototype.modInt=bnpModInt,BigInteger.prototype.millerRabin=bnpMillerRabin,BigInteger.prototype.clone=bnClone,BigInteger.prototype.intValue=bnIntValue,BigInteger.prototype.byteValue=bnByteValue,BigInteger.prototype.shortValue=bnShortValue,BigInteger.prototype.signum=bnSigNum,BigInteger.prototype.toByteArray=bnToByteArray,BigInteger.prototype.equals=bnEquals,BigInteger.prototype.min=bnMin,BigInteger.prototype.max=bnMax,BigInteger.prototype.and=bnAnd,BigInteger.prototype.or=bnOr,BigInteger.prototype.xor=bnXor,BigInteger.prototype.andNot=bnAndNot,BigInteger.prototype.not=bnNot,BigInteger.prototype.shiftLeft=bnShiftLeft,BigInteger.prototype.shiftRight=bnShiftRight,BigInteger.prototype.getLowestSetBit=bnGetLowestSetBit,BigInteger.prototype.bitCount=bnBitCount,BigInteger.prototype.testBit=bnTestBit,BigInteger.prototype.setBit=bnSetBit,BigInteger.prototype.clearBit=bnClearBit,BigInteger.prototype.flipBit=bnFlipBit,BigInteger.prototype.add=bnAdd,BigInteger.prototype.subtract=bnSubtract,BigInteger.prototype.multiply=bnMultiply,BigInteger.prototype.divide=bnDivide,BigInteger.prototype.remainder=bnRemainder,BigInteger.prototype.divideAndRemainder=bnDivideAndRemainder,BigInteger.prototype.modPow=bnModPow,BigInteger.prototype.modInverse=bnModInverse,BigInteger.prototype.pow=bnPow,BigInteger.prototype.gcd=bnGCD,BigInteger.prototype.isProbablePrime=bnIsProbablePrime,BigInteger.prototype.square=bnSquare,Arcfour.prototype.init=ARC4init,Arcfour.prototype.next=ARC4next;var rng_psize=256,rng_state,rng_pool,rng_pptr;if(null==rng_pool){var t;if(rng_pool=new Array,rng_pptr=0,window.crypto&&window.crypto.getRandomValues){var z=new Uint32Array(256);for(window.crypto.getRandomValues(z),t=0;t<z.length;++t)rng_pool[rng_pptr++]=255&z[t]}var onMouseMoveListener=function(t){if(this.count=this.count||0,this.count>=256||rng_pptr>=rng_psize)window.removeEventListener?window.removeEventListener("mousemove",onMouseMoveListener,!1):window.detachEvent&&window.detachEvent("onmousemove",onMouseMoveListener);else try{var e=t.x+t.y;rng_pool[rng_pptr++]=255&e,this.count+=1}catch(t){}};window.addEventListener?window.addEventListener("mousemove",onMouseMoveListener,!1):window.attachEvent&&window.attachEvent("onmousemove",onMouseMoveListener)}function rng_get_byte(){if(null==rng_state){for(rng_state=prng_newstate();rng_pptr<rng_psize;){var t=Math.floor(65536*Math.random());rng_pool[rng_pptr++]=255&t}for(rng_state.init(rng_pool),rng_pptr=0;rng_pptr<rng_pool.length;++rng_pptr)rng_pool[rng_pptr]=0;rng_pptr=0}return rng_state.next()}function rng_get_bytes(t){var e;for(e=0;e<t.length;++e)t[e]=rng_get_byte()}function SecureRandom(){}function parseBigInt(t,e){return new BigInteger(t,e)}function linebrk(t,e){for(var i="",r=0;r+e<t.length;)i+=t.substring(r,r+e)+"\n",r+=e;return i+t.substring(r,t.length)}function byte2Hex(t){return t<16?"0"+t.toString(16):t.toString(16)}function pkcs1pad2(t,e,i){if(e<t.length+11)return console.error("Message too long for RSA"),null;for(var r=new Array,n=t.length-1;n>=0&&e>0;){var s=t.charCodeAt(n--);s<128?r[--e]=s:s>127&&s<2048?(r[--e]=63&s|128,r[--e]=s>>6|192):(r[--e]=63&s|128,r[--e]=s>>6&63|128,r[--e]=s>>12|224)}if(r[--e]=0,2==i)for(var o=new SecureRandom,h=new Array;e>2;){for(h[0]=0;0==h[0];)o.nextBytes(h);r[--e]=h[0]}else if(0==i)r[--e]=0;else for(;e>2;)r[--e]=255;return r[--e]=i,r[--e]=0,new BigInteger(r)}function RSAKey(){this.n=null,this.e=0,this.d=null,this.p=null,this.q=null,this.dmp1=null,this.dmq1=null,this.coeff=null}function RSASetPublic(t,e){null!=t&&null!=e&&t.length>0&&e.length>0?(this.n=parseBigInt(t,16),this.e=parseInt(e,16)):console.error("Invalid RSA public key")}function RSADoPublic(t){return t.modPowInt(this.e,this.n)}function RSAPublicEncrypt(t,e){var i=pkcs1pad2(t,this.n.bitLength()+7>>3,e);if(null==i)return null;var r=this.doPublic(i);if(null==r)return null;var n=r.toString(16);return 0==(1&n.length)?n:"0"+n}function RSAPrivateEncrypt(t,e){var i=pkcs1pad2(t,this.n.bitLength()+7>>3,e);if(null==i)return null;var r=this.doPrivate(i);if(null==r)return null;var n=r.toString(16);return 0==(1&n.length)?n:"0"+n}function pkcs1unpad2(t,e,i){var r=t.toByteArray(),n=0;if(0==i)n=-1;else{for(;n<r.length&&0==r[n];)++n;if(r.length-n!=e-1||r[n]!=i)return null;for(++n;0!=r[n];)if(++n>=r.length)return null}for(var s="";++n<r.length;){var o=255&r[n];o<128?s+=String.fromCharCode(o):o>191&&o<224?(s+=String.fromCharCode((31&o)<<6|63&r[n+1]),++n):(s+=String.fromCharCode((15&o)<<12|(63&r[n+1])<<6|63&r[n+2]),n+=2)}return s}function RSASetPrivate(t,e,i){null!=t&&null!=e&&t.length>0&&e.length>0?(this.n=parseBigInt(t,16),this.e=parseInt(e,16),this.d=parseBigInt(i,16)):console.error("Invalid RSA private key")}function RSASetPrivateEx(t,e,i,r,n,s,o,h){null!=t&&null!=e&&t.length>0&&e.length>0?(this.n=parseBigInt(t,16),this.e=parseInt(e,16),this.d=parseBigInt(i,16),this.p=parseBigInt(r,16),this.q=parseBigInt(n,16),this.dmp1=parseBigInt(s,16),this.dmq1=parseBigInt(o,16),this.coeff=parseBigInt(h,16)):console.error("Invalid RSA private key")}function RSAGenerate(t,e){var i=new SecureRandom,r=t>>1;this.e=parseInt(e,16);for(var n=new BigInteger(e,16);;){for(;this.p=new BigInteger(t-r,1,i),0!=this.p.subtract(BigInteger.ONE).gcd(n).compareTo(BigInteger.ONE)||!this.p.isProbablePrime(10););for(;this.q=new BigInteger(r,1,i),0!=this.q.subtract(BigInteger.ONE).gcd(n).compareTo(BigInteger.ONE)||!this.q.isProbablePrime(10););if(this.p.compareTo(this.q)<=0){var s=this.p;this.p=this.q,this.q=s}var o=this.p.subtract(BigInteger.ONE),h=this.q.subtract(BigInteger.ONE),a=o.multiply(h);if(0==a.gcd(n).compareTo(BigInteger.ONE)){this.n=this.p.multiply(this.q),this.d=n.modInverse(a),this.dmp1=this.d.mod(o),this.dmq1=this.d.mod(h),this.coeff=this.q.modInverse(this.p);break}}}function RSADoPrivate(t){if(null==this.p||null==this.q)return t.modPow(this.d,this.n);for(var e=t.mod(this.p).modPow(this.dmp1,this.p),i=t.mod(this.q).modPow(this.dmq1,this.q);e.compareTo(i)<0;)e=e.add(this.p);return e.subtract(i).multiply(this.coeff).mod(this.p).multiply(this.q).add(i)}function RSAPrivateDecrypt(t,e){var i=parseBigInt(t,16),r=this.doPrivate(i);return null==r?null:pkcs1unpad2(r,this.n.bitLength()+7>>3,e)}function RSAPublicDecrypt(t,e){var i=parseBigInt(t,16),r=this.doPublic(i);return null==r?null:pkcs1unpad2(r,this.n.bitLength()+7>>3,e)}SecureRandom.prototype.nextBytes=rng_get_bytes,RSAKey.prototype.doPublic=RSADoPublic,RSAKey.prototype.setPublic=RSASetPublic,RSAKey.prototype.encrypt_public=RSAPublicEncrypt,RSAKey.prototype.encrypt_private=RSAPrivateEncrypt,RSAKey.prototype.doPrivate=RSADoPrivate,RSAKey.prototype.setPrivate=RSASetPrivate,RSAKey.prototype.setPrivateEx=RSASetPrivateEx,RSAKey.prototype.generate=RSAGenerate,RSAKey.prototype.decrypt_private=RSAPrivateDecrypt,RSAKey.prototype.decrypt_public=RSAPublicDecrypt,function(){RSAKey.prototype.generateAsync=function(t,e,i){var r=new SecureRandom,n=t>>1;this.e=parseInt(e,16);var s=new BigInteger(e,16),o=this,h=function(){var e=function(){if(o.p.compareTo(o.q)<=0){var t=o.p;o.p=o.q,o.q=t}var e=o.p.subtract(BigInteger.ONE),r=o.q.subtract(BigInteger.ONE),n=e.multiply(r);0==n.gcd(s).compareTo(BigInteger.ONE)?(o.n=o.p.multiply(o.q),o.d=s.modInverse(n),o.dmp1=o.d.mod(e),o.dmq1=o.d.mod(r),o.coeff=o.q.modInverse(o.p),setTimeout(function(){i()},0)):setTimeout(h,0)},a=function(){o.q=nbi(),o.q.fromNumberAsync(n,1,r,function(){o.q.subtract(BigInteger.ONE).gcda(s,function(t){0==t.compareTo(BigInteger.ONE)&&o.q.isProbablePrime(10)?setTimeout(e,0):setTimeout(a,0)})})},u=function(){o.p=nbi(),o.p.fromNumberAsync(t-n,1,r,function(){o.p.subtract(BigInteger.ONE).gcda(s,function(t){0==t.compareTo(BigInteger.ONE)&&o.p.isProbablePrime(10)?setTimeout(a,0):setTimeout(u,0)})})};setTimeout(u,0)};setTimeout(h,0)};BigInteger.prototype.gcda=function(t,e){var i=this.s<0?this.negate():this.clone(),r=t.s<0?t.negate():t.clone();if(i.compareTo(r)<0){var n=i;i=r,r=n}var s=i.getLowestSetBit(),o=r.getLowestSetBit();if(o<0)e(i);else{s<o&&(o=s),o>0&&(i.rShiftTo(o,i),r.rShiftTo(o,r));var h=function(){(s=i.getLowestSetBit())>0&&i.rShiftTo(s,i),(s=r.getLowestSetBit())>0&&r.rShiftTo(s,r),i.compareTo(r)>=0?(i.subTo(r,i),i.rShiftTo(1,i)):(r.subTo(i,r),r.rShiftTo(1,r)),i.signum()>0?setTimeout(h,0):(o>0&&r.lShiftTo(o,r),setTimeout(function(){e(r)},0))};setTimeout(h,10)}};BigInteger.prototype.fromNumberAsync=function(t,e,i,r){if("number"==typeof e)if(t<2)this.fromInt(1);else{this.fromNumber(t,i),this.testBit(t-1)||this.bitwiseTo(BigInteger.ONE.shiftLeft(t-1),op_or,this),this.isEven()&&this.dAddOffset(1,0);var n=this,s=function(){n.dAddOffset(2,0),n.bitLength()>t&&n.subTo(BigInteger.ONE.shiftLeft(t-1),n),n.isProbablePrime(e)?setTimeout(function(){r()},0):setTimeout(s,0)};setTimeout(s,0)}else{var o=new Array,h=7&t;o.length=1+(t>>3),e.nextBytes(o),h>0?o[0]&=(1<<h)-1:o[0]=0,this.fromString(o,256)}}}();var b64map="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",b64pad="=";function hex2b64(t){var e,i,r="";for(e=0;e+3<=t.length;e+=3)i=parseInt(t.substring(e,e+3),16),r+=b64map.charAt(i>>6)+b64map.charAt(63&i);for(e+1==t.length?(i=parseInt(t.substring(e,e+1),16),r+=b64map.charAt(i<<2)):e+2==t.length&&(i=parseInt(t.substring(e,e+2),16),r+=b64map.charAt(i>>2)+b64map.charAt((3&i)<<4));(3&r.length)>0;)r+=b64pad;return r}function b64tohex(t){var e,i,r="",n=0;for(e=0;e<t.length&&t.charAt(e)!=b64pad;++e)v=b64map.indexOf(t.charAt(e)),v<0||(0==n?(r+=int2char(v>>2),i=3&v,n=1):1==n?(r+=int2char(i<<2|v>>4),i=15&v,n=2):2==n?(r+=int2char(i),r+=int2char(v>>2),i=3&v,n=3):(r+=int2char(i<<2|v>>4),r+=int2char(15&v),n=0));return 1==n&&(r+=int2char(i<<2)),r}function b64toBA(t){var e,i=b64tohex(t),r=new Array;for(e=0;2*e<i.length;++e)r[e]=parseInt(i.substring(2*e,2*e+2),16);return r}var JSX=JSX||{};JSX.env=JSX.env||{};var L=JSX,OP=Object.prototype,FUNCTION_TOSTRING="[object Function]",ADD=["toString","valueOf"];JSX.env.parseUA=function(t){var e,i=function(t){var e=0;return parseFloat(t.replace(/\./g,function(){return 1==e++?"":"."}))},r={ie:0,opera:0,gecko:0,webkit:0,chrome:0,mobile:null,air:0,ipad:0,iphone:0,ipod:0,ios:null,android:0,webos:0,caja:navigator&&navigator.cajaVersion,secure:!1,os:null},n=t||navigator&&navigator.userAgent,s=window&&window.location,o=s&&s.href;return r.secure=o&&0===o.toLowerCase().indexOf("https"),n&&(/windows|win32/i.test(n)?r.os="windows":/macintosh/i.test(n)?r.os="macintosh":/rhino/i.test(n)&&(r.os="rhino"),/KHTML/.test(n)&&(r.webkit=1),(e=n.match(/AppleWebKit\/([^\s]*)/))&&e[1]&&(r.webkit=i(e[1]),/ Mobile\//.test(n)?(r.mobile="Apple",(e=n.match(/OS ([^\s]*)/))&&e[1]&&(e=i(e[1].replace("_","."))),r.ios=e,r.ipad=r.ipod=r.iphone=0,(e=n.match(/iPad|iPod|iPhone/))&&e[0]&&(r[e[0].toLowerCase()]=r.ios)):((e=n.match(/NokiaN[^\/]*|Android \d\.\d|webOS\/\d\.\d/))&&(r.mobile=e[0]),/webOS/.test(n)&&(r.mobile="WebOS",(e=n.match(/webOS\/([^\s]*);/))&&e[1]&&(r.webos=i(e[1]))),/ Android/.test(n)&&(r.mobile="Android",(e=n.match(/Android ([^\s]*);/))&&e[1]&&(r.android=i(e[1])))),(e=n.match(/Chrome\/([^\s]*)/))&&e[1]?r.chrome=i(e[1]):(e=n.match(/AdobeAIR\/([^\s]*)/))&&(r.air=e[0])),r.webkit||((e=n.match(/Opera[\s\/]([^\s]*)/))&&e[1]?(r.opera=i(e[1]),(e=n.match(/Version\/([^\s]*)/))&&e[1]&&(r.opera=i(e[1])),(e=n.match(/Opera Mini[^;]*/))&&(r.mobile=e[0])):(e=n.match(/MSIE\s([^;]*)/))&&e[1]?r.ie=i(e[1]):(e=n.match(/Gecko\/([^\s]*)/))&&(r.gecko=1,(e=n.match(/rv:([^\s\)]*)/))&&e[1]&&(r.gecko=i(e[1]))))),r},JSX.env.ua=JSX.env.parseUA(),JSX.isFunction=function(t){return"function"==typeof t||OP.toString.apply(t)===FUNCTION_TOSTRING},JSX._IEEnumFix=JSX.env.ua.ie?function(t,e){var i,r,n;for(i=0;i<ADD.length;i+=1)n=e[r=ADD[i]],L.isFunction(n)&&n!=OP[r]&&(t[r]=n)}:function(){},JSX.extend=function(t,e,i){if(!e||!t)throw new Error("extend failed, please check that all dependencies are included.");var r,n=function(){};if(n.prototype=e.prototype,t.prototype=new n,t.prototype.constructor=t,t.superclass=e.prototype,e.prototype.constructor==OP.constructor&&(e.prototype.constructor=e),i){for(r in i)L.hasOwnProperty(i,r)&&(t.prototype[r]=i[r]);L._IEEnumFix(t.prototype,i)}},"undefined"!=typeof KJUR&&KJUR||(KJUR={}),void 0!==KJUR.asn1&&KJUR.asn1||(KJUR.asn1={}),KJUR.asn1.ASN1Util=new function(){this.integerToByteHex=function(t){var e=t.toString(16);return e.length%2==1&&(e="0"+e),e},this.bigIntToMinTwosComplementsHex=function(t){var e=t.toString(16);if("-"!=e.substr(0,1))e.length%2==1?e="0"+e:e.match(/^[0-7]/)||(e="00"+e);else{var i=e.substr(1).length;i%2==1?i+=1:e.match(/^[0-7]/)||(i+=2);for(var r="",n=0;n<i;n++)r+="f";e=new BigInteger(r,16).xor(t).add(BigInteger.ONE).toString(16).replace(/^-/,"")}return e},this.getPEMStringFromHex=function(t,e){var i=CryptoJS.enc.Hex.parse(t),r=CryptoJS.enc.Base64.stringify(i).replace(/(.{64})/g,"$1\r\n");return"-----BEGIN "+e+"-----\r\n"+(r=r.replace(/\r\n$/,""))+"\r\n-----END "+e+"-----\r\n"}},KJUR.asn1.ASN1Object=function(){this.getLengthHexFromValue=function(){if(void 0===this.hV||null==this.hV)throw"this.hV is null or undefined.";if(this.hV.length%2==1)throw"value hex must be even length: n="+"".length+",v="+this.hV;var t=this.hV.length/2,e=t.toString(16);if(e.length%2==1&&(e="0"+e),t<128)return e;var i=e.length/2;if(i>15)throw"ASN.1 length too long to represent by 8x: n = "+t.toString(16);return(128+i).toString(16)+e},this.getEncodedHex=function(){return(null==this.hTLV||this.isModified)&&(this.hV=this.getFreshValueHex(),this.hL=this.getLengthHexFromValue(),this.hTLV=this.hT+this.hL+this.hV,this.isModified=!1),this.hTLV},this.getValueHex=function(){return this.getEncodedHex(),this.hV},this.getFreshValueHex=function(){return""}},KJUR.asn1.DERAbstractString=function(t){KJUR.asn1.DERAbstractString.superclass.constructor.call(this);this.getString=function(){return this.s},this.setString=function(t){this.hTLV=null,this.isModified=!0,this.s=t,this.hV=stohex(this.s)},this.setStringHex=function(t){this.hTLV=null,this.isModified=!0,this.s=null,this.hV=t},this.getFreshValueHex=function(){return this.hV},void 0!==t&&(void 0!==t.str?this.setString(t.str):void 0!==t.hex&&this.setStringHex(t.hex))},JSX.extend(KJUR.asn1.DERAbstractString,KJUR.asn1.ASN1Object),KJUR.asn1.DERAbstractTime=function(t){KJUR.asn1.DERAbstractTime.superclass.constructor.call(this);this.localDateToUTC=function(t){return utc=t.getTime()+6e4*t.getTimezoneOffset(),new Date(utc)},this.formatDate=function(t,e){var i=this.zeroPadding,r=this.localDateToUTC(t),n=String(r.getFullYear());return"utc"==e&&(n=n.substr(2,2)),n+i(String(r.getMonth()+1),2)+i(String(r.getDate()),2)+i(String(r.getHours()),2)+i(String(r.getMinutes()),2)+i(String(r.getSeconds()),2)+"Z"},this.zeroPadding=function(t,e){return t.length>=e?t:new Array(e-t.length+1).join("0")+t},this.getString=function(){return this.s},this.setString=function(t){this.hTLV=null,this.isModified=!0,this.s=t,this.hV=stohex(this.s)},this.setByDateValue=function(t,e,i,r,n,s){var o=new Date(Date.UTC(t,e-1,i,r,n,s,0));this.setByDate(o)},this.getFreshValueHex=function(){return this.hV}},JSX.extend(KJUR.asn1.DERAbstractTime,KJUR.asn1.ASN1Object),KJUR.asn1.DERAbstractStructured=function(t){KJUR.asn1.DERAbstractString.superclass.constructor.call(this);this.setByASN1ObjectArray=function(t){this.hTLV=null,this.isModified=!0,this.asn1Array=t},this.appendASN1Object=function(t){this.hTLV=null,this.isModified=!0,this.asn1Array.push(t)},this.asn1Array=new Array,void 0!==t&&void 0!==t.array&&(this.asn1Array=t.array)},JSX.extend(KJUR.asn1.DERAbstractStructured,KJUR.asn1.ASN1Object),KJUR.asn1.DERBoolean=function(){KJUR.asn1.DERBoolean.superclass.constructor.call(this),this.hT="01",this.hTLV="0101ff"},JSX.extend(KJUR.asn1.DERBoolean,KJUR.asn1.ASN1Object),KJUR.asn1.DERInteger=function(t){KJUR.asn1.DERInteger.superclass.constructor.call(this),this.hT="02",this.setByBigInteger=function(t){this.hTLV=null,this.isModified=!0,this.hV=KJUR.asn1.ASN1Util.bigIntToMinTwosComplementsHex(t)},this.setByInteger=function(t){var e=new BigInteger(String(t),10);this.setByBigInteger(e)},this.setValueHex=function(t){this.hV=t},this.getFreshValueHex=function(){return this.hV},void 0!==t&&(void 0!==t.bigint?this.setByBigInteger(t.bigint):void 0!==t.int?this.setByInteger(t.int):void 0!==t.hex&&this.setValueHex(t.hex))},JSX.extend(KJUR.asn1.DERInteger,KJUR.asn1.ASN1Object),KJUR.asn1.DERBitString=function(t){KJUR.asn1.DERBitString.superclass.constructor.call(this),this.hT="03",this.setHexValueIncludingUnusedBits=function(t){this.hTLV=null,this.isModified=!0,this.hV=t},this.setUnusedBitsAndHexValue=function(t,e){if(t<0||7<t)throw"unused bits shall be from 0 to 7: u = "+t;var i="0"+t;this.hTLV=null,this.isModified=!0,this.hV=i+e},this.setByBinaryString=function(t){var e=8-(t=t.replace(/0+$/,"")).length%8;8==e&&(e=0);for(var i=0;i<=e;i++)t+="0";var r="";for(i=0;i<t.length-1;i+=8){var n=t.substr(i,8),s=parseInt(n,2).toString(16);1==s.length&&(s="0"+s),r+=s}this.hTLV=null,this.isModified=!0,this.hV="0"+e+r},this.setByBooleanArray=function(t){for(var e="",i=0;i<t.length;i++)1==t[i]?e+="1":e+="0";this.setByBinaryString(e)},this.newFalseArray=function(t){for(var e=new Array(t),i=0;i<t;i++)e[i]=!1;return e},this.getFreshValueHex=function(){return this.hV},void 0!==t&&(void 0!==t.hex?this.setHexValueIncludingUnusedBits(t.hex):void 0!==t.bin?this.setByBinaryString(t.bin):void 0!==t.array&&this.setByBooleanArray(t.array))},JSX.extend(KJUR.asn1.DERBitString,KJUR.asn1.ASN1Object),KJUR.asn1.DEROctetString=function(t){KJUR.asn1.DEROctetString.superclass.constructor.call(this,t),this.hT="04"},JSX.extend(KJUR.asn1.DEROctetString,KJUR.asn1.DERAbstractString),KJUR.asn1.DERNull=function(){KJUR.asn1.DERNull.superclass.constructor.call(this),this.hT="05",this.hTLV="0500"},JSX.extend(KJUR.asn1.DERNull,KJUR.asn1.ASN1Object),KJUR.asn1.DERObjectIdentifier=function(t){var e=function(t){var e=t.toString(16);return 1==e.length&&(e="0"+e),e},i=function(t){var i="",r=new BigInteger(t,10).toString(2),n=7-r.length%7;7==n&&(n=0);for(var s="",o=0;o<n;o++)s+="0";r=s+r;for(o=0;o<r.length-1;o+=7){var h=r.substr(o,7);o!=r.length-7&&(h="1"+h),i+=e(parseInt(h,2))}return i};KJUR.asn1.DERObjectIdentifier.superclass.constructor.call(this),this.hT="06",this.setValueHex=function(t){this.hTLV=null,this.isModified=!0,this.s=null,this.hV=t},this.setValueOidString=function(t){if(!t.match(/^[0-9.]+$/))throw"malformed oid string: "+t;var r="",n=t.split("."),s=40*parseInt(n[0])+parseInt(n[1]);r+=e(s),n.splice(0,2);for(var o=0;o<n.length;o++)r+=i(n[o]);this.hTLV=null,this.isModified=!0,this.s=null,this.hV=r},this.setValueName=function(t){if(void 0===KJUR.asn1.x509.OID.name2oidList[t])throw"DERObjectIdentifier oidName undefined: "+t;var e=KJUR.asn1.x509.OID.name2oidList[t];this.setValueOidString(e)},this.getFreshValueHex=function(){return this.hV},void 0!==t&&(void 0!==t.oid?this.setValueOidString(t.oid):void 0!==t.hex?this.setValueHex(t.hex):void 0!==t.name&&this.setValueName(t.name))},JSX.extend(KJUR.asn1.DERObjectIdentifier,KJUR.asn1.ASN1Object),KJUR.asn1.DERUTF8String=function(t){KJUR.asn1.DERUTF8String.superclass.constructor.call(this,t),this.hT="0c"},JSX.extend(KJUR.asn1.DERUTF8String,KJUR.asn1.DERAbstractString),KJUR.asn1.DERNumericString=function(t){KJUR.asn1.DERNumericString.superclass.constructor.call(this,t),this.hT="12"},JSX.extend(KJUR.asn1.DERNumericString,KJUR.asn1.DERAbstractString),KJUR.asn1.DERPrintableString=function(t){KJUR.asn1.DERPrintableString.superclass.constructor.call(this,t),this.hT="13"},JSX.extend(KJUR.asn1.DERPrintableString,KJUR.asn1.DERAbstractString),KJUR.asn1.DERTeletexString=function(t){KJUR.asn1.DERTeletexString.superclass.constructor.call(this,t),this.hT="14"},JSX.extend(KJUR.asn1.DERTeletexString,KJUR.asn1.DERAbstractString),KJUR.asn1.DERIA5String=function(t){KJUR.asn1.DERIA5String.superclass.constructor.call(this,t),this.hT="16"},JSX.extend(KJUR.asn1.DERIA5String,KJUR.asn1.DERAbstractString),KJUR.asn1.DERUTCTime=function(t){KJUR.asn1.DERUTCTime.superclass.constructor.call(this,t),this.hT="17",this.setByDate=function(t){this.hTLV=null,this.isModified=!0,this.date=t,this.s=this.formatDate(this.date,"utc"),this.hV=stohex(this.s)},void 0!==t&&(void 0!==t.str?this.setString(t.str):void 0!==t.hex?this.setStringHex(t.hex):void 0!==t.date&&this.setByDate(t.date))},JSX.extend(KJUR.asn1.DERUTCTime,KJUR.asn1.DERAbstractTime),KJUR.asn1.DERGeneralizedTime=function(t){KJUR.asn1.DERGeneralizedTime.superclass.constructor.call(this,t),this.hT="18",this.setByDate=function(t){this.hTLV=null,this.isModified=!0,this.date=t,this.s=this.formatDate(this.date,"gen"),this.hV=stohex(this.s)},void 0!==t&&(void 0!==t.str?this.setString(t.str):void 0!==t.hex?this.setStringHex(t.hex):void 0!==t.date&&this.setByDate(t.date))},JSX.extend(KJUR.asn1.DERGeneralizedTime,KJUR.asn1.DERAbstractTime),KJUR.asn1.DERSequence=function(t){KJUR.asn1.DERSequence.superclass.constructor.call(this,t),this.hT="30",this.getFreshValueHex=function(){for(var t="",e=0;e<this.asn1Array.length;e++){t+=this.asn1Array[e].getEncodedHex()}return this.hV=t,this.hV}},JSX.extend(KJUR.asn1.DERSequence,KJUR.asn1.DERAbstractStructured),KJUR.asn1.DERSet=function(t){KJUR.asn1.DERSet.superclass.constructor.call(this,t),this.hT="31",this.getFreshValueHex=function(){for(var t=new Array,e=0;e<this.asn1Array.length;e++){var i=this.asn1Array[e];t.push(i.getEncodedHex())}return t.sort(),this.hV=t.join(""),this.hV}},JSX.extend(KJUR.asn1.DERSet,KJUR.asn1.DERAbstractStructured),KJUR.asn1.DERTaggedObject=function(t){KJUR.asn1.DERTaggedObject.superclass.constructor.call(this),this.hT="a0",this.hV="",this.isExplicit=!0,this.asn1Object=null,this.setASN1Object=function(t,e,i){this.hT=e,this.isExplicit=t,this.asn1Object=i,this.isExplicit?(this.hV=this.asn1Object.getEncodedHex(),this.hTLV=null,this.isModified=!0):(this.hV=null,this.hTLV=i.getEncodedHex(),this.hTLV=this.hTLV.replace(/^../,e),this.isModified=!1)},this.getFreshValueHex=function(){return this.hV},void 0!==t&&(void 0!==t.tag&&(this.hT=t.tag),void 0!==t.explicit&&(this.isExplicit=t.explicit),void 0!==t.obj&&(this.asn1Object=t.obj,this.setASN1Object(this.isExplicit,this.hT,this.asn1Object)))},JSX.extend(KJUR.asn1.DERTaggedObject,KJUR.asn1.ASN1Object),function(t){"use strict";var e,i={};i.decode=function(t){var i;if(void 0===e){var r="0123456789ABCDEF",n=" \f\n\r\t?\u2028\u2029";for(e=[],i=0;i<16;++i)e[r.charAt(i)]=i;for(r=r.toLowerCase(),i=10;i<16;++i)e[r.charAt(i)]=i;for(i=0;i<n.length;++i)e[n.charAt(i)]=-1}var s=[],o=0,h=0;for(i=0;i<t.length;++i){var a=t.charAt(i);if("="==a)break;if(-1!=(a=e[a])){if(void 0===a)throw"Illegal character at offset "+i;o|=a,++h>=2?(s[s.length]=o,o=0,h=0):o<<=4}}if(h)throw"Hex encoding incomplete: 4 bits missing";return s},window.Hex=i}(),function(t){"use strict";var e,i={};i.decode=function(t){var i;if(void 0===e){var r="= \f\n\r\t?\u2028\u2029";for(e=[],i=0;i<64;++i)e["ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".charAt(i)]=i;for(i=0;i<r.length;++i)e[r.charAt(i)]=-1}var n=[],s=0,o=0;for(i=0;i<t.length;++i){var h=t.charAt(i);if("="==h)break;if(-1!=(h=e[h])){if(void 0===h)throw"Illegal character at offset "+i;s|=h,++o>=4?(n[n.length]=s>>16,n[n.length]=s>>8&255,n[n.length]=255&s,s=0,o=0):s<<=6}}switch(o){case 1:throw"Base64 encoding incomplete: at least 2 bits missing";case 2:n[n.length]=s>>10;break;case 3:n[n.length]=s>>16,n[n.length]=s>>8&255}return n},i.re=/-----BEGIN [^-]+-----([A-Za-z0-9+\/=\s]+)-----END [^-]+-----|begin-base64[^\n]+\n([A-Za-z0-9+\/=\s]+)====/,i.unarmor=function(t){var e=i.re.exec(t);if(e)if(e[1])t=e[1];else{if(!e[2])throw"RegExp out of sync";t=e[2]}return i.decode(t)},window.Base64=i}(),function(t){"use strict";var e=function(t,e){var i=document.createElement(t);return i.className=e,i},i=function(t){return document.createTextNode(t)};function r(t,e){t instanceof r?(this.enc=t.enc,this.pos=t.pos):(this.enc=t,this.pos=e)}function n(t,e,i,r,n){this.stream=t,this.header=e,this.length=i,this.tag=r,this.sub=n}r.prototype.get=function(t){if(void 0===t&&(t=this.pos++),t>=this.enc.length)throw"Requesting byte offset "+t+" on a stream of length "+this.enc.length;return this.enc[t]},r.prototype.hexDigits="0123456789ABCDEF",r.prototype.hexByte=function(t){return this.hexDigits.charAt(t>>4&15)+this.hexDigits.charAt(15&t)},r.prototype.hexDump=function(t,e,i){for(var r="",n=t;n<e;++n)if(r+=this.hexByte(this.get(n)),!0!==i)switch(15&n){case 7:r+="  ";break;case 15:r+="\n";break;default:r+=" "}return r},r.prototype.parseStringISO=function(t,e){for(var i="",r=t;r<e;++r)i+=String.fromCharCode(this.get(r));return i},r.prototype.parseStringUTF=function(t,e){for(var i="",r=t;r<e;){var n=this.get(r++);i+=n<128?String.fromCharCode(n):n>191&&n<224?String.fromCharCode((31&n)<<6|63&this.get(r++)):String.fromCharCode((15&n)<<12|(63&this.get(r++))<<6|63&this.get(r++))}return i},r.prototype.parseStringBMP=function(t,e){for(var i="",r=t;r<e;r+=2){var n=this.get(r),s=this.get(r+1);i+=String.fromCharCode((n<<8)+s)}return i},r.prototype.reTime=/^((?:1[89]|2\d)?\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])([01]\d|2[0-3])(?:([0-5]\d)(?:([0-5]\d)(?:[.,](\d{1,3}))?)?)?(Z|[-+](?:[0]\d|1[0-2])([0-5]\d)?)?$/,r.prototype.parseTime=function(t,e){var i=this.parseStringISO(t,e),r=this.reTime.exec(i);return r?(i=r[1]+"-"+r[2]+"-"+r[3]+" "+r[4],r[5]&&(i+=":"+r[5],r[6]&&(i+=":"+r[6],r[7]&&(i+="."+r[7]))),r[8]&&(i+=" UTC","Z"!=r[8]&&(i+=r[8],r[9]&&(i+=":"+r[9]))),i):"Unrecognized time: "+i},r.prototype.parseInteger=function(t,e){var i=e-t;if(i>4){i<<=3;var r=this.get(t);if(0===r)i-=8;else for(;r<128;)r<<=1,--i;return"("+i+" bit)"}for(var n=0,s=t;s<e;++s)n=n<<8|this.get(s);return n},r.prototype.parseBitString=function(t,e){var i=this.get(t),r=(e-t-1<<3)-i,n="("+r+" bit)";if(r<=20){var s=i;n+=" ";for(var o=e-1;o>t;--o){for(var h=this.get(o),a=s;a<8;++a)n+=h>>a&1?"1":"0";s=0}}return n},r.prototype.parseOctetString=function(t,e){var i=e-t,r="("+i+" byte) ";i>100&&(e=t+100);for(var n=t;n<e;++n)r+=this.hexByte(this.get(n));return i>100&&(r+="…"),r},r.prototype.parseOID=function(t,e){for(var i="",r=0,n=0,s=t;s<e;++s){var o=this.get(s);if(r=r<<7|127&o,n+=7,!(128&o)){if(""===i){var h=r<80?r<40?0:1:2;i=h+"."+(r-40*h)}else i+="."+(n>=31?"bigint":r);r=n=0}}return i},n.prototype.typeName=function(){if(void 0===this.tag)return"unknown";var t=this.tag>>6,e=(this.tag,31&this.tag);switch(t){case 0:switch(e){case 0:return"EOC";case 1:return"BOOLEAN";case 2:return"INTEGER";case 3:return"BIT_STRING";case 4:return"OCTET_STRING";case 5:return"NULL";case 6:return"OBJECT_IDENTIFIER";case 7:return"ObjectDescriptor";case 8:return"EXTERNAL";case 9:return"REAL";case 10:return"ENUMERATED";case 11:return"EMBEDDED_PDV";case 12:return"UTF8String";case 16:return"SEQUENCE";case 17:return"SET";case 18:return"NumericString";case 19:return"PrintableString";case 20:return"TeletexString";case 21:return"VideotexString";case 22:return"IA5String";case 23:return"UTCTime";case 24:return"GeneralizedTime";case 25:return"GraphicString";case 26:return"VisibleString";case 27:return"GeneralString";case 28:return"UniversalString";case 30:return"BMPString";default:return"Universal_"+e.toString(16)}case 1:return"Application_"+e.toString(16);case 2:return"["+e+"]";case 3:return"Private_"+e.toString(16)}},n.prototype.reSeemsASCII=/^[ -~]+$/,n.prototype.content=function(){if(void 0===this.tag)return null;var t=this.tag>>6,e=31&this.tag,i=this.posContent(),r=Math.abs(this.length);if(0!==t){if(null!==this.sub)return"("+this.sub.length+" elem)";var n=this.stream.parseStringISO(i,i+Math.min(r,100));return this.reSeemsASCII.test(n)?n.substring(0,200)+(n.length>200?"…":""):this.stream.parseOctetString(i,i+r)}switch(e){case 1:return 0===this.stream.get(i)?"false":"true";case 2:return this.stream.parseInteger(i,i+r);case 3:return this.sub?"("+this.sub.length+" elem)":this.stream.parseBitString(i,i+r);case 4:return this.sub?"("+this.sub.length+" elem)":this.stream.parseOctetString(i,i+r);case 6:return this.stream.parseOID(i,i+r);case 16:case 17:return"("+this.sub.length+" elem)";case 12:return this.stream.parseStringUTF(i,i+r);case 18:case 19:case 20:case 21:case 22:case 26:return this.stream.parseStringISO(i,i+r);case 30:return this.stream.parseStringBMP(i,i+r);case 23:case 24:return this.stream.parseTime(i,i+r)}return null},n.prototype.toString=function(){return this.typeName()+"@"+this.stream.pos+"[header:"+this.header+",length:"+this.length+",sub:"+(null===this.sub?"null":this.sub.length)+"]"},n.prototype.print=function(t){if(void 0===t&&(t=""),document.writeln(t+this),null!==this.sub){t+="  ";for(var e=0,i=this.sub.length;e<i;++e)this.sub[e].print(t)}},n.prototype.toPrettyString=function(t){void 0===t&&(t="");var e=t+this.typeName()+" @"+this.stream.pos;if(this.length>=0&&(e+="+"),e+=this.length,32&this.tag?e+=" (constructed)":3!=this.tag&&4!=this.tag||null===this.sub||(e+=" (encapsulates)"),e+="\n",null!==this.sub){t+="  ";for(var i=0,r=this.sub.length;i<r;++i)e+=this.sub[i].toPrettyString(t)}return e},n.prototype.toDOM=function(){var t=e("div","node");t.asn1=this;var r=e("div","head"),n=this.typeName().replace(/_/g," ");r.innerHTML=n;var s=this.content();if(null!==s){s=String(s).replace(/</g,"&lt;");var o=e("span","preview");o.appendChild(i(s)),r.appendChild(o)}t.appendChild(r),this.node=t,this.head=r;var h=e("div","value");if(n="Offset: "+this.stream.pos+"<br/>",n+="Length: "+this.header+"+",this.length>=0?n+=this.length:n+=-this.length+" (undefined)",32&this.tag?n+="<br/>(constructed)":3!=this.tag&&4!=this.tag||null===this.sub||(n+="<br/>(encapsulates)"),null!==s&&(n+="<br/>Value:<br/><b>"+s+"</b>","object"==typeof oids&&6==this.tag)){var a=oids[s];a&&(a.d&&(n+="<br/>"+a.d),a.c&&(n+="<br/>"+a.c),a.w&&(n+="<br/>(warning!)"))}h.innerHTML=n,t.appendChild(h);var u=e("div","sub");if(null!==this.sub)for(var p=0,c=this.sub.length;p<c;++p)u.appendChild(this.sub[p].toDOM());return t.appendChild(u),r.onclick=function(){t.className="node collapsed"==t.className?"node":"node collapsed"},t},n.prototype.posStart=function(){return this.stream.pos},n.prototype.posContent=function(){return this.stream.pos+this.header},n.prototype.posEnd=function(){return this.stream.pos+this.header+Math.abs(this.length)},n.prototype.fakeHover=function(t){this.node.className+=" hover",t&&(this.head.className+=" hover")},n.prototype.fakeOut=function(t){var e=/ ?hover/;this.node.className=this.node.className.replace(e,""),t&&(this.head.className=this.head.className.replace(e,""))},n.prototype.toHexDOM_sub=function(t,r,n,s,o){if(!(s>=o)){var h=e("span",r);h.appendChild(i(n.hexDump(s,o))),t.appendChild(h)}},n.prototype.toHexDOM=function(t){var r=e("span","hex");if(void 0===t&&(t=r),this.head.hexNode=r,this.head.onmouseover=function(){this.hexNode.className="hexCurrent"},this.head.onmouseout=function(){this.hexNode.className="hex"},r.asn1=this,r.onmouseover=function(){var e=!t.selected;e&&(t.selected=this.asn1,this.className="hexCurrent"),this.asn1.fakeHover(e)},r.onmouseout=function(){var e=t.selected==this.asn1;this.asn1.fakeOut(e),e&&(t.selected=null,this.className="hex")},this.toHexDOM_sub(r,"tag",this.stream,this.posStart(),this.posStart()+1),this.toHexDOM_sub(r,this.length>=0?"dlen":"ulen",this.stream,this.posStart()+1,this.posContent()),null===this.sub)r.appendChild(i(this.stream.hexDump(this.posContent(),this.posEnd())));else if(this.sub.length>0){var n=this.sub[0],s=this.sub[this.sub.length-1];this.toHexDOM_sub(r,"intro",this.stream,this.posContent(),n.posStart());for(var o=0,h=this.sub.length;o<h;++o)r.appendChild(this.sub[o].toHexDOM(t));this.toHexDOM_sub(r,"outro",this.stream,s.posEnd(),this.posEnd())}return r},n.prototype.toHexString=function(t){return this.stream.hexDump(this.posStart(),this.posEnd(),!0)},n.decodeLength=function(t){var e=t.get(),i=127&e;if(i==e)return i;if(i>3)throw"Length over 24 bits not supported at position "+(t.pos-1);if(0===i)return-1;e=0;for(var r=0;r<i;++r)e=e<<8|t.get();return e},n.hasContent=function(t,e,i){if(32&t)return!0;if(t<3||t>4)return!1;var s=new r(i);if(3==t&&s.get(),s.get()>>6&1)return!1;try{var o=n.decodeLength(s);return s.pos-i.pos+o==e}catch(t){return!1}},n.decode=function(t){t instanceof r||(t=new r(t,0));var e=new r(t),i=t.get(),s=n.decodeLength(t),o=t.pos-e.pos,h=null;if(n.hasContent(i,s,t)){var a=t.pos;if(3==i&&t.get(),h=[],s>=0){for(var u=a+s;t.pos<u;)h[h.length]=n.decode(t);if(t.pos!=u)throw"Content size is not correct for container starting at offset "+a}else try{for(;;){var p=n.decode(t);if(0===p.tag)break;h[h.length]=p}s=a-t.pos}catch(t){throw"Exception while decoding undefined length content: "+t}}else t.pos+=s;return new n(e,o,s,i,h)},n.test=function(){for(var t=[{value:[39],expected:39},{value:[129,201],expected:201},{value:[131,254,220,186],expected:16702650}],e=0,i=t.length;e<i;++e){var s=new r(t[e].value,0),o=n.decodeLength(s);o!=t[e].expected&&document.write("In test["+e+"] expected "+t[e].expected+" got "+o+"\n")}},window.ASN1=n}(),window.ASN1.prototype.getHexStringValue=function(){var t=this.toHexString(),e=2*this.header,i=2*this.length;return t.substr(e,i)},RSAKey.prototype.parseKey=function(t){try{var e=0,i=0,r=/^\s*(?:[0-9A-Fa-f][0-9A-Fa-f]\s*)+$/.test(t)?Hex.decode(t):window.Base64.unarmor(t),n=window.ASN1.decode(r);if(3===n.sub.length&&(n=n.sub[2].sub[0]),9===n.sub.length){e=n.sub[1].getHexStringValue(),this.n=parseBigInt(e,16),i=n.sub[2].getHexStringValue(),this.e=parseInt(i,16);var s=n.sub[3].getHexStringValue();this.d=parseBigInt(s,16);var o=n.sub[4].getHexStringValue();this.p=parseBigInt(o,16);var h=n.sub[5].getHexStringValue();this.q=parseBigInt(h,16);var a=n.sub[6].getHexStringValue();this.dmp1=parseBigInt(a,16);var u=n.sub[7].getHexStringValue();this.dmq1=parseBigInt(u,16);var p=n.sub[8].getHexStringValue();this.coeff=parseBigInt(p,16)}else{if(2!==n.sub.length)return!1;var c=n.sub[1].sub[0];e=c.sub[0].getHexStringValue(),this.n=parseBigInt(e,16),i=c.sub[1].getHexStringValue(),this.e=parseInt(i,16)}return!0}catch(t){return!1}},RSAKey.prototype.getPrivateBaseKey=function(){var t={array:[new KJUR.asn1.DERInteger({int:0}),new KJUR.asn1.DERInteger({bigint:this.n}),new KJUR.asn1.DERInteger({int:this.e}),new KJUR.asn1.DERInteger({bigint:this.d}),new KJUR.asn1.DERInteger({bigint:this.p}),new KJUR.asn1.DERInteger({bigint:this.q}),new KJUR.asn1.DERInteger({bigint:this.dmp1}),new KJUR.asn1.DERInteger({bigint:this.dmq1}),new KJUR.asn1.DERInteger({bigint:this.coeff})]};return new KJUR.asn1.DERSequence(t).getEncodedHex()},RSAKey.prototype.getPrivateBaseKeyB64=function(){return hex2b64(this.getPrivateBaseKey())},RSAKey.prototype.getPublicBaseKey=function(){var t={array:[new KJUR.asn1.DERObjectIdentifier({oid:"1.2.840.113549.1.1.1"}),new KJUR.asn1.DERNull]},e=new KJUR.asn1.DERSequence(t);return t={array:[new KJUR.asn1.DERInteger({bigint:this.n}),new KJUR.asn1.DERInteger({int:this.e})]},t={hex:"00"+new KJUR.asn1.DERSequence(t).getEncodedHex()},t={array:[e,new KJUR.asn1.DERBitString(t)]},new KJUR.asn1.DERSequence(t).getEncodedHex()},RSAKey.prototype.getPublicBaseKeyB64=function(){return hex2b64(this.getPublicBaseKey())},RSAKey.prototype.wordwrap=function(t,e){if(!t)return t;var i="(.{1,"+(e=e||64)+"})( +|$\n?)|(.{1,"+e+"})";return t.match(RegExp(i,"g")).join("\n")},RSAKey.prototype.getPrivateKey=function(){var t="-----BEGIN RSA PRIVATE KEY-----\n";return t+=this.wordwrap(this.getPrivateBaseKeyB64())+"\n",t+="-----END RSA PRIVATE KEY-----"},RSAKey.prototype.getPublicKey=function(){var t="-----BEGIN PUBLIC KEY-----\n";return t+=this.wordwrap(this.getPublicBaseKeyB64())+"\n",t+="-----END PUBLIC KEY-----"},RSAKey.prototype.hasPublicKeyProperty=function(t){return(t=t||{}).hasOwnProperty("n")&&t.hasOwnProperty("e")},RSAKey.prototype.hasPrivateKeyProperty=function(t){return(t=t||{}).hasOwnProperty("n")&&t.hasOwnProperty("e")&&t.hasOwnProperty("d")&&t.hasOwnProperty("p")&&t.hasOwnProperty("q")&&t.hasOwnProperty("dmp1")&&t.hasOwnProperty("dmq1")&&t.hasOwnProperty("coeff")},RSAKey.prototype.parsePropertiesFrom=function(t){this.n=t.n,this.e=t.e,t.hasOwnProperty("d")&&(this.d=t.d,this.p=t.p,this.q=t.q,this.dmp1=t.dmp1,this.dmq1=t.dmq1,this.coeff=t.coeff)};var JSEncryptRSAKey=function(t){RSAKey.call(this),t&&("string"==typeof t?this.parseKey(t):(this.hasPrivateKeyProperty(t)||this.hasPublicKeyProperty(t))&&this.parsePropertiesFrom(t))};JSEncryptRSAKey.prototype=new RSAKey,JSEncryptRSAKey.prototype.constructor=JSEncryptRSAKey;var JSEncrypt=function(t){t=t||{},this.default_key_size=parseInt(t.default_key_size)||1024,this.default_public_exponent=t.default_public_exponent||"010001",this.log=t.log||!1,this.key=null};JSEncrypt.prototype.setKey=function(t){this.log&&this.key&&console.warn("A key was already set, overriding existing."),this.key=new JSEncryptRSAKey(t)},JSEncrypt.prototype.setPrivateKey=function(t){this.setKey(t)},JSEncrypt.prototype.setPublicKey=function(t){this.setKey(t)},JSEncrypt.prototype.private_decrypt=function(t){try{return this.getKey().decrypt_private(b64tohex(t))}catch(t){return!1}},JSEncrypt.prototype.public_decrypt=function(t){try{return this.getKey().decrypt_public(b64tohex(t))}catch(t){return!1}},JSEncrypt.prototype.public_encrypt=function(t){try{return hex2b64(this.getKey().encrypt_public(t))}catch(t){return!1}},JSEncrypt.prototype.private_encrypt=function(t){try{return hex2b64(this.getKey().encrypt_private(t))}catch(t){return!1}},JSEncrypt.prototype.setPublic=RSASetPublic,JSEncrypt.prototype.getKey=function(t){if(!this.key){if(this.key=new JSEncryptRSAKey,t&&"[object Function]"==={}.toString.call(t))return void this.key.generateAsync(this.default_key_size,this.default_public_exponent,t);this.key.generate(this.default_key_size,this.default_public_exponent)}return this.key},JSEncrypt.prototype.getPrivateKey=function(){return this.getKey().getPrivateKey()},JSEncrypt.prototype.getPrivateKeyB64=function(){return this.getKey().getPrivateBaseKeyB64()},JSEncrypt.prototype.getPublicKey=function(){return this.getKey().getPublicKey()},JSEncrypt.prototype.getPublicKeyB64=function(){return this.getKey().getPublicBaseKeyB64()},JSEncrypt.prototype.setPrivate=RSASetPrivate,JSEncrypt.prototype.setPrivateEx=RSASetPrivateEx,JSEncrypt.prototype.public_encryptLong=function(string,padding,output){var k=this.getKey(),maxLength=(k.n.bitLength()+7>>3)-11;try{var lt="",ct="";if(string.length>maxLength)return lt=string.match(eval("/.{1,"+maxLength+"}/g")),lt.forEach(function(t){var e=k.encrypt_public(t,padding);ct+=e}),output?hex2b64(ct):ct;var t=k.encrypt_public(string,padding),y=output?hex2b64(t):t;return y}catch(t){return!1}},JSEncrypt.prototype.private_decryptLong=function(string,padding,output){var k=this.getKey(),maxLength=(k.n.bitLength()+7>>3)-11,MAX_DECRYPT_BLOCK=parseInt((k.n.bitLength()+1)/4);try{var ct="";if(string=output?b64tohex(string):string,string.length>maxLength){var lt=string.match(eval("/.{1,"+MAX_DECRYPT_BLOCK+"}/g"));return lt.forEach(function(t){var e=k.decrypt_private(t,padding);ct+=e}),ct}var y=k.decrypt_private(string,padding);return y}catch(t){return!1}},JSEncrypt.prototype.private_encryptLong=function(string,padding,output){var k=this.getKey(),maxLength=(k.n.bitLength()+7>>3)-11;try{var lt="",ct="";if(string.length>maxLength)return lt=string.match(eval("/.{1,"+maxLength+"}/g")),lt.forEach(function(t){var e=k.encrypt_private(t,padding);ct+=e}),output?hex2b64(ct):ct;var t=k.encrypt_private(string,padding),y=output?hex2b64(t):t;return y}catch(t){return!1}},JSEncrypt.prototype.public_decryptLong=function(string,padding,output){var k=this.getKey(),maxLength=(k.n.bitLength()+7>>3)-11,MAX_DECRYPT_BLOCK=parseInt((k.n.bitLength()+1)/4);try{var ct="";if(string=output?b64tohex(string):string,string.length>maxLength){var lt=string.match(eval("/.{1,"+MAX_DECRYPT_BLOCK+"}/g"));return lt.forEach(function(t){var e=k.decrypt_public(t,padding);ct+=e}),ct}var y=k.decrypt_public(string,padding);return y}catch(t){return!1}},JSEncrypt.version="2.3.0",exports.JSEncrypt=JSEncrypt}(RSA);};function RSA_Public_Encrypt(t){var public_key="MIGeMA0GCSqGSIb3DQEBAQUAA4GMADCBiAKBgGvQoWu6RHLYoKD2ZPvf91NF6vBgwgha2XcTVZzJQ/swxOLwmOEfBDKPOAMqPlZr+gy03Sw5RXymHn8LZDQWjPtnQbkri/oEKEni63Yv/XQkFFpPdDT+YluIGCtNc7ljW1nFUuXGb6MRM1GmoCG8gKwvz3Xe4ei8Ml3bMxAqi9gVAgMBAAE=";var Crypt=new RSA.JSEncrypt;return Crypt.setPublicKey(public_key),Crypt.public_encryptLong(t,2,true)}
+        // 取全局公钥
+        const ek = await httpReq("GET", ENC_KEY);
+        const pubKeyB64 = JSON.parse(ek.body).data;
+        if (!pubKeyB64) throw new Error(`公钥获取失败: ${ek.body.slice(0, 120)}`);
 
-function Env(t,e){class s{constructor(t){this.env=t}send(t,e="GET"){t="string"==typeof t?{url:t}:t;let s=this.get;"POST"===e&&(s=this.post);const i=new Promise(((e,i)=>{s.call(this,t,((t,s,o)=>{t?i(t):e(s)}))}));return t.timeout?((t,e=1e3)=>Promise.race([t,new Promise(((t,s)=>{setTimeout((()=>{s(new Error("请求超时"))}),e)}))]))(i,t.timeout):i}get(t){return this.send.call(this.env,t)}post(t){return this.send.call(this.env,t,"POST")}}return new class{constructor(t,e){this.logLevels={debug:0,info:1,warn:2,error:3},this.logLevelPrefixs={debug:"[DEBUG] ",info:"[INFO] ",warn:"[WARN] ",error:"[ERROR] "},this.logLevel="info",this.name=t,this.http=new s(this),this.data=null,this.dataFile="box.dat",this.logs=[],this.isMute=!1,this.isNeedRewrite=!1,this.logSeparator="\n",this.encoding="utf-8",this.startTime=(new Date).getTime(),Object.assign(this,e),this.log("",`🔔${this.name}, 开始!`)}getEnv(){return"undefined"!=typeof $environment&&$environment["surge-version"]?"Surge":"undefined"!=typeof $environment&&$environment["stash-version"]?"Stash":"undefined"!=typeof module&&module.exports?"Node.js":"undefined"!=typeof $task?"Quantumult X":"undefined"!=typeof $loon?"Loon":"undefined"!=typeof $rocket?"Shadowrocket":void 0}isNode(){return"Node.js"===this.getEnv()}isQuanX(){return"Quantumult X"===this.getEnv()}isSurge(){return"Surge"===this.getEnv()}isLoon(){return"Loon"===this.getEnv()}isShadowrocket(){return"Shadowrocket"===this.getEnv()}isStash(){return"Stash"===this.getEnv()}toObj(t,e=null){try{return JSON.parse(t)}catch{return e}}toStr(t,e=null,...s){try{return JSON.stringify(t,...s)}catch{return e}}getjson(t,e){let s=e;if(this.getdata(t))try{s=JSON.parse(this.getdata(t))}catch{}return s}setjson(t,e){try{return this.setdata(JSON.stringify(t),e)}catch{return!1}}getScript(t){return new Promise((e=>{this.get({url:t},((t,s,i)=>e(i)))}))}runScript(t,e){return new Promise((s=>{let i=this.getdata("@chavy_boxjs_userCfgs.httpapi");i=i?i.replace(/\n/g,"").trim():i;let o=this.getdata("@chavy_boxjs_userCfgs.httpapi_timeout");o=o?1*o:20,o=e&&e.timeout?e.timeout:o;const[r,a]=i.split("@"),n={url:`http://${a}/v1/scripting/evaluate`,body:{script_text:t,mock_type:"cron",timeout:o},headers:{"X-Key":r,Accept:"*/*"},policy:"DIRECT",timeout:o};this.post(n,((t,e,i)=>s(i)))})).catch((t=>this.logErr(t)))}loaddata(){if(!this.isNode())return{};{this.fs=this.fs?this.fs:require("fs"),this.path=this.path?this.path:require("path");const t=this.path.resolve(this.dataFile),e=this.path.resolve(process.cwd(),this.dataFile),s=this.fs.existsSync(t),i=!s&&this.fs.existsSync(e);if(!s&&!i)return{};{const i=s?t:e;try{return JSON.parse(this.fs.readFileSync(i))}catch(t){return{}}}}}writedata(){if(this.isNode()){this.fs=this.fs?this.fs:require("fs"),this.path=this.path?this.path:require("path");const t=this.path.resolve(this.dataFile),e=this.path.resolve(process.cwd(),this.dataFile),s=this.fs.existsSync(t),i=!s&&this.fs.existsSync(e),o=JSON.stringify(this.data);s?this.fs.writeFileSync(t,o):i?this.fs.writeFileSync(e,o):this.fs.writeFileSync(t,o)}}lodash_get(t,e,s){const i=e.replace(/\[(\d+)\]/g,".$1").split(".");let o=t;for(const t of i)if(o=Object(o)[t],void 0===o)return s;return o}lodash_set(t,e,s){return Object(t)!==t||(Array.isArray(e)||(e=e.toString().match(/[^.[\]]+/g)||[]),e.slice(0,-1).reduce(((t,s,i)=>Object(t[s])===t[s]?t[s]:t[s]=Math.abs(e[i+1])>>0==+e[i+1]?[]:{}),t)[e[e.length-1]]=s),t}getdata(t){let e=this.getval(t);if(/^@/.test(t)){const[,s,i]=/^@(.*?)\.(.*?)$/.exec(t),o=s?this.getval(s):"";if(o)try{const t=JSON.parse(o);e=t?this.lodash_get(t,i,""):e}catch(t){e=""}}return e}setdata(t,e){let s=!1;if(/^@/.test(e)){const[,i,o]=/^@(.*?)\.(.*?)$/.exec(e),r=this.getval(i),a=i?"null"===r?null:r||"{}":"{}";try{const e=JSON.parse(a);this.lodash_set(e,o,t),s=this.setval(JSON.stringify(e),i)}catch(e){const r={};this.lodash_set(r,o,t),s=this.setval(JSON.stringify(r),i)}}else s=this.setval(t,e);return s}getval(t){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":return $persistentStore.read(t);case"Quantumult X":return $prefs.valueForKey(t);case"Node.js":return this.data=this.loaddata(),this.data[t];default:return this.data&&this.data[t]||null}}setval(t,e){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":return $persistentStore.write(t,e);case"Quantumult X":return $prefs.setValueForKey(t,e);case"Node.js":return this.data=this.loaddata(),this.data[e]=t,this.writedata(),!0;default:return this.data&&this.data[e]||null}}initGotEnv(t){this.got=this.got?this.got:require("got"),this.cktough=this.cktough?this.cktough:require("tough-cookie"),this.ckjar=this.ckjar?this.ckjar:new this.cktough.CookieJar,t&&(t.headers=t.headers?t.headers:{},t&&(t.headers=t.headers?t.headers:{},void 0===t.headers.cookie&&void 0===t.headers.Cookie&&void 0===t.cookieJar&&(t.cookieJar=this.ckjar)))}get(t,e=(()=>{})){switch(t.headers&&(delete t.headers["Content-Type"],delete t.headers["Content-Length"],delete t.headers["content-type"],delete t.headers["content-length"]),t.params&&(t.url+="?"+this.queryStr(t.params)),void 0===t.followRedirect||t.followRedirect||((this.isSurge()||this.isLoon())&&(t["auto-redirect"]=!1),this.isQuanX()&&(t.opts?t.opts.redirection=!1:t.opts={redirection:!1})),this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":default:this.isSurge()&&this.isNeedRewrite&&(t.headers=t.headers||{},Object.assign(t.headers,{"X-Surge-Skip-Scripting":!1})),$httpClient.get(t,((t,s,i)=>{!t&&s&&(s.body=i,s.statusCode=s.status?s.status:s.statusCode,s.status=s.statusCode),e(t,s,i)}));break;case"Quantumult X":this.isNeedRewrite&&(t.opts=t.opts||{},Object.assign(t.opts,{hints:!1})),$task.fetch(t).then((t=>{const{statusCode:s,statusCode:i,headers:o,body:r,bodyBytes:a}=t;e(null,{status:s,statusCode:i,headers:o,body:r,bodyBytes:a},r,a)}),(t=>e(t&&t.error||"UndefinedError")));break;case"Node.js":let s=require("iconv-lite");this.initGotEnv(t),this.got(t).on("redirect",((t,e)=>{try{if(t.headers["set-cookie"]){const s=t.headers["set-cookie"].map(this.cktough.Cookie.parse).toString();s&&this.ckjar.setCookieSync(s,null),e.cookieJar=this.ckjar}}catch(t){this.logErr(t)}})).then((t=>{const{statusCode:i,statusCode:o,headers:r,rawBody:a}=t,n=s.decode(a,this.encoding);e(null,{status:i,statusCode:o,headers:r,rawBody:a,body:n},n)}),(t=>{const{message:i,response:o}=t;e(i,o,o&&s.decode(o.rawBody,this.encoding))}));break}}post(t,e=(()=>{})){const s=t.method?t.method.toLocaleLowerCase():"post";switch(t.body&&t.headers&&!t.headers["Content-Type"]&&!t.headers["content-type"]&&(t.headers["content-type"]="application/x-www-form-urlencoded"),t.headers&&(delete t.headers["Content-Length"],delete t.headers["content-length"]),void 0===t.followRedirect||t.followRedirect||((this.isSurge()||this.isLoon())&&(t["auto-redirect"]=!1),this.isQuanX()&&(t.opts?t.opts.redirection=!1:t.opts={redirection:!1})),this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":default:this.isSurge()&&this.isNeedRewrite&&(t.headers=t.headers||{},Object.assign(t.headers,{"X-Surge-Skip-Scripting":!1})),$httpClient[s](t,((t,s,i)=>{!t&&s&&(s.body=i,s.statusCode=s.status?s.status:s.statusCode,s.status=s.statusCode),e(t,s,i)}));break;case"Quantumult X":t.method=s,this.isNeedRewrite&&(t.opts=t.opts||{},Object.assign(t.opts,{hints:!1})),$task.fetch(t).then((t=>{const{statusCode:s,statusCode:i,headers:o,body:r,bodyBytes:a}=t;e(null,{status:s,statusCode:i,headers:o,body:r,bodyBytes:a},r,a)}),(t=>e(t&&t.error||"UndefinedError")));break;case"Node.js":let i=require("iconv-lite");this.initGotEnv(t);const{url:o,...r}=t;this.got[s](o,r).then((t=>{const{statusCode:s,statusCode:o,headers:r,rawBody:a}=t,n=i.decode(a,this.encoding);e(null,{status:s,statusCode:o,headers:r,rawBody:a,body:n},n)}),(t=>{const{message:s,response:o}=t;e(s,o,o&&i.decode(o.rawBody,this.encoding))}));break}}time(t,e=null){const s=e?new Date(e):new Date;let i={"M+":s.getMonth()+1,"d+":s.getDate(),"H+":s.getHours(),"m+":s.getMinutes(),"s+":s.getSeconds(),"q+":Math.floor((s.getMonth()+3)/3),S:s.getMilliseconds()};/(y+)/.test(t)&&(t=t.replace(RegExp.$1,(s.getFullYear()+"").substr(4-RegExp.$1.length)));for(let e in i)new RegExp("("+e+")").test(t)&&(t=t.replace(RegExp.$1,1==RegExp.$1.length?i[e]:("00"+i[e]).substr((""+i[e]).length)));return t}queryStr(t){let e="";for(const s in t){let i=t[s];null!=i&&""!==i&&("object"==typeof i&&(i=JSON.stringify(i)),e+=`${s}=${i}&`)}return e=e.substring(0,e.length-1),e}msg(e=t,s="",i="",o={}){const r=t=>{const{$open:e,$copy:s,$media:i,$mediaMime:o}=t;switch(typeof t){case void 0:return t;case"string":switch(this.getEnv()){case"Surge":case"Stash":default:return{url:t};case"Loon":case"Shadowrocket":return t;case"Quantumult X":return{"open-url":t};case"Node.js":return}case"object":switch(this.getEnv()){case"Surge":case"Stash":case"Shadowrocket":default:{const r={};let a=t.openUrl||t.url||t["open-url"]||e;a&&Object.assign(r,{action:"open-url",url:a});let n=t["update-pasteboard"]||t.updatePasteboard||s;if(n&&Object.assign(r,{action:"clipboard",text:n}),i){let t,e,s;if(i.startsWith("http"))t=i;else if(i.startsWith("data:")){const[t]=i.split(";"),[,o]=i.split(",");e=o,s=t.replace("data:","")}else{e=i,s=(t=>{const e={JVBERi0:"application/pdf",R0lGODdh:"image/gif",R0lGODlh:"image/gif",iVBORw0KGgo:"image/png","/9j/":"image/jpg"};for(var s in e)if(0===t.indexOf(s))return e[s];return null})(i)}Object.assign(r,{"media-url":t,"media-base64":e,"media-base64-mime":o??s})}return Object.assign(r,{"auto-dismiss":t["auto-dismiss"],sound:t.sound}),r}case"Loon":{const s={};let o=t.openUrl||t.url||t["open-url"]||e;o&&Object.assign(s,{openUrl:o});let r=t.mediaUrl||t["media-url"];return i?.startsWith("http")&&(r=i),r&&Object.assign(s,{mediaUrl:r}),console.log(JSON.stringify(s)),s}case"Quantumult X":{const o={};let r=t["open-url"]||t.url||t.openUrl||e;r&&Object.assign(o,{"open-url":r});let a=t["media-url"]||t.mediaUrl;i?.startsWith("http")&&(a=i),a&&Object.assign(o,{"media-url":a});let n=t["update-pasteboard"]||t.updatePasteboard||s;return n&&Object.assign(o,{"update-pasteboard":n}),console.log(JSON.stringify(o)),o}case"Node.js":return}default:return}};if(!this.isMute)switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":default:$notification.post(e,s,i,r(o));break;case"Quantumult X":$notify(e,s,i,r(o));break;case"Node.js":break}if(!this.isMuteLog){let t=["","==============📣系统通知📣=============="];t.push(e),s&&t.push(s),i&&t.push(i),console.log(t.join("\n")),this.logs=this.logs.concat(t)}}debug(...t){this.logLevels[this.logLevel]<=this.logLevels.debug&&(t.length>0&&(this.logs=[...this.logs,...t]),console.log(`${this.logLevelPrefixs.debug}${t.map((t=>t??String(t))).join(this.logSeparator)}`))}info(...t){this.logLevels[this.logLevel]<=this.logLevels.info&&(t.length>0&&(this.logs=[...this.logs,...t]),console.log(`${this.logLevelPrefixs.info}${t.map((t=>t??String(t))).join(this.logSeparator)}`))}warn(...t){this.logLevels[this.logLevel]<=this.logLevels.warn&&(t.length>0&&(this.logs=[...this.logs,...t]),console.log(`${this.logLevelPrefixs.warn}${t.map((t=>t??String(t))).join(this.logSeparator)}`))}error(...t){this.logLevels[this.logLevel]<=this.logLevels.error&&(t.length>0&&(this.logs=[...this.logs,...t]),console.log(`${this.logLevelPrefixs.error}${t.map((t=>t??String(t))).join(this.logSeparator)}`))}log(...t){t.length>0&&(this.logs=[...this.logs,...t]),console.log(t.map((t=>t??String(t))).join(this.logSeparator))}logErr(t,e){switch(this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":case"Quantumult X":default:this.log("",`❗️${this.name}, 错误!`,e,t);break;case"Node.js":this.log("",`❗️${this.name}, 错误!`,e,void 0!==t.message?t.message:t,t.stack);break}}wait(t){return new Promise((e=>setTimeout(e,t)))}done(t={}){const e=((new Date).getTime()-this.startTime)/1e3;switch(this.log("",`🔔${this.name}, 结束! 🕛 ${e} 秒`),this.log(),this.getEnv()){case"Surge":case"Loon":case"Stash":case"Shadowrocket":case"Quantumult X":default:$done(t);break;case"Node.js":process.exit(1)}}}(t,e)}
+        // aesKey = 22 位随机 + 10 位 unix 秒;extra = AES(明文);token = RSA(aesKey)
+        const aesKey = genAesKey();
+        const plain = JSON.stringify({ user_id: Number(uid), platform: 32 }); // user_id 必须为数字:服务端 Go 结构体是 int64,字符串会报 json: cannot unmarshal string;32 = iPhone(平台位码,公开常量)
+        const extra = aesEncrypt(plain, aesKey, aesKey.substr(0, 16));
+        const token = rsaEncryptB64(aesKey, pubKeyB64);
+
+        const body = JSON.stringify({ encrypt: true, extra, pay_origin: "ios_ucs_rwzx sign", channel: "" });
+        const r = await httpReq("POST", SIGN_IN, { body, token });
+        const j = safeJson(r.body);
+        if (j && j.result === "ok") {
+            const names = ((j.data || {}).rewards || []).map((x) => x.reward_name).filter(Boolean);
+            $.results.push(`✅ ${tag}:成功${names.length ? " " + names.join("/") : ""}`);
+        } else {
+            const st = classify(j && (j.ext_msg || j.msg), "已签到");
+            $.results.push(`${st.e} ${tag}:${st.t}`);
+            if (st.e !== "✅") debug(`${tag} 响应: ${r.body.slice(0, 300)}`);
+        }
+    } catch (e) {
+        $.results.push(`❌ ${tag}:异常`);
+        $.log(`[ERROR] ${tag}: ${e}`);
+    }
+}
+
+// ============ 任务:福利中心通用组件动作(明文 base64)============
+
+async function taskComponent(tag, comp, action, payload, doneLabel) {
+    try {
+        const uniq = {
+            activity_number: FLZX.activity_number,
+            page_number: FLZX.page_number,
+            component_number: comp.component_number,
+            component_node_id: comp.component_node_id,
+        };
+
+        const reqObj = { component_uniq_number: uniq, component_type: comp.type, component_action: action };
+        for (const k in payload) reqObj[k] = payload[k];
+
+        // body 与响应均为 JSON
+        const r = await httpReq("POST", COMPONENT, { body: JSON.stringify(reqObj) });
+        const j = safeJson(r.body);
+        if (!j) {
+            $.results.push(`❌ ${tag}:无响应`);
+            debug(`${tag} 响应: ${r.body.slice(0, 300)}`);
+            return;
+        }
+        // 外层 result 只代表请求被受理(打卡已签时这里直接报 Duplicate 错);真正成败看内层 data.<action>.success
+        if (j.result !== "ok") {
+            const st = classify(j.msg || j.ext_msg, doneLabel);
+            $.results.push(`${st.e} ${tag}:${st.t}`);
+            if (st.e !== "✅") debug(`${tag} 响应: ${r.body.slice(0, 300)}`);
+            return;
+        }
+        const inner = (j.data || {})[action.split(".")[0]] || {};
+        if (inner.success === true) {
+            $.results.push(`✅ ${tag}:成功${inner.reward_name ? " " + inner.reward_name : ""}`);
+        } else {
+            // 内层失败:优先看 reason,抽奖次数用完(error_code 10005)归为已达上限
+            let reason = inner.reason || "";
+            if (!reason && inner.error_code === 10005) reason = "次数用完";
+            if (!reason) reason = j.msg || (inner.error_code ? `code ${inner.error_code}` : "");
+            const st = classify(reason, doneLabel);
+            $.results.push(`${st.e} ${tag}:${st.t}`);
+            if (st.e !== "✅") debug(`${tag} 响应: ${r.body.slice(0, 300)}`);
+        }
+    } catch (e) {
+        $.results.push(`❌ ${tag}:异常`);
+        $.log(`[ERROR] ${tag}: ${e}`);
+    }
+}
+
+// ============ 福利中心 page_info 复用助手 ============
+// page_info 返回活动页全部组件的实时状态(各组件挂自己的业务字段),多个任务都从这里取状态。
+async function fetchPageInfo() {
+    // 必带 filter_params 的 position,否则服务端返回的组件不含本用户态(打卡序列/选择记录读不到)
+    const filter = encodeURIComponent(JSON.stringify({ cs_from: "", mk_key: "", position: FLZX_POSITION }));
+    const pi = await httpReq("GET",
+        `${PAGE_INFO}?activity_number=${FLZX.activity_number}&page_number=${FLZX.page_number}&filter_params=${filter}`);
+    const pj = safeJson(pi.body);
+    if (!pj || pj.result !== "ok" || !Array.isArray(pj.data)) {
+        debug(`page_info 异常: ${(pi.body || "").slice(0, 300)}`);
+        return null;
+    }
+    return pj.data;
+}
+// 在 page_info 组件数组里按组件号 + 节点号定位某个组件
+function findComp(list, number, node) {
+    return (list || []).find((c) => c && c.number === number && (!node || c.component_node_id === node)) || null;
+}
+
+// ============ 任务:限量爆款「每天10点可领·任选1个」(privilege_select)============
+// 福利中心「限量爆款」是 3 选 1:超级会员1小时(限量,秒光)/ WPS积分2 / WPS积分1,每天 1 次机会。
+// 价值排序:超级会员 ≫ 积分,所以优先抢超级会员,抢不到(已秒光)再退而求其次拿积分,别浪费当天机会。
+//   - 每个选项的 group_id / privilege_id 从 page_info 的 privilege_select_details 读(不硬编码,换期也跟得上);
+//   - 选项打分:会员(privilege_type=="privilege")最高,其余按 hours/积分数排序;按分从高到低逐个尝试;
+//   - select_reach_limit==true = 今天这 1 次已用掉 → 直接 ✅;
+//   - 超级会员限 1200 份、10:00 一开几分钟就光,必须靠 hot 排首位踩整点抢。
+async function taskHot() {
+    const tag = "限量爆款";
+    const comp = COMPONENTS.hot;
+    try {
+        const list = await fetchPageInfo();
+        if (!list) { $.results.push(`❌ ${tag}:page_info 无响应`); return; }
+        const node = findComp(list, comp.component_number, comp.component_node_id);
+        const ps = (node && node.privilege_select) || {};
+        const details = ps.privilege_select_details || [];
+        if (!details.length) { $.results.push(`⚠️ ${tag}:未找到爆款组件(可能已换期,需重抓)`); return; }
+
+        // 今天这次机会已用掉
+        if (ps.select_reach_limit) { $.results.push(`✅ ${tag}:已领取(今日已选)`); return; }
+
+        // 按价值排序:会员优先,其次积分多的优先(hours*100 + nums,会员再加底分)
+        const score = (d) => (d.privilege_type === "privilege" ? 10000 : 0) + (d.hours || 0) * 100 + (d.nums || 0);
+        const ranked = details.slice().sort((a, b) => score(b) - score(a));
+
+        let done = false;
+        for (const d of ranked) {
+            const reqObj = {
+                component_uniq_number: {
+                    activity_number: FLZX.activity_number,
+                    page_number: FLZX.page_number,
+                    component_number: comp.component_number,
+                    component_node_id: comp.component_node_id,
+                },
+                component_type: comp.type,
+                component_action: "privilege_select.exec",
+                // group_id 与 privilege_id 各选项不一定相等(会员是 1/101),都取自 detail
+                privilege_select: { group_id: d.group_id, privilege_id: d.privilege_id },
+            };
+            const r = await httpReq("POST", COMPONENT, { body: JSON.stringify(reqObj) });
+            const j = safeJson(r.body);
+            const inner = (j && j.data && j.data.privilege_select) || {};
+            if (j && j.result === "ok" && inner.success === true) {
+                $.results.push(`✅ ${tag}:成功 ${d.title || "pid " + d.privilege_id}`);
+                done = true;
+                break;
+            }
+            // 这档没抢到(多半已秒光)→ 记一笔继续抢下一档
+            debug(`${tag} ${d.title}(pid ${d.privilege_id})未中: ${(r.body || "").slice(0, 200)}`);
+        }
+        if (!done) $.results.push(`⚠️ ${tag}:未领到(超级会员已秒光、其余也没抢到)`);
+    } catch (e) {
+        $.results.push(`❌ ${tag}:异常`);
+        $.log(`[ERROR] ${tag}: ${e}`);
+    }
+}
+
+// ============ 任务:福利中心打卡免费领会员(连续打卡)============
+// 关键:必须先取当前签到序列 sign_series_id 再签——服务端靠它累计连续天数。
+// 旧实现固定传 series_id:"" + is_new_sign_series:true,等于每天「新建序列」→ 永远停在第 1 天。
+// 正确逻辑(对齐官方 H5 fragment-collect 组件):有序列就复用、is_new_sign_series=false;
+// 只有从无序列(第一次)时才置 true。series_id 从 page_info 的 fragment 组件里取。
+async function taskFragment() {
+    const tag = "打卡领会员";
+    const comp = COMPONENTS.fragment;
+    try {
+        const today = beijingDate();
+
+        // 1) 取当前序列状态:page_info 返回各组件,fragment 组件挂 sign_series_id + sign_records
+        const list = await fetchPageInfo();
+        const node = findComp(list, comp.component_number);
+        // 安全闸:page_info 没拿到 fragment 组件(网络错/换期)→ 绝不盲签,否则会被当「新序列」从头开始。
+        // 宁可今天不签(用户开 app 点一下即可),也不把已坚持的连续天数清零。
+        if (!node) {
+            $.results.push(`⚠️ ${tag}:未取到序列状态,跳过(避免误清零连续天数)`);
+            debug(`${tag} page_info 未含 fragment 组件 ${comp.component_number}`);
+            return;
+        }
+        const fc = node.fragment_collect || {};
+        const seriesId = fc.sign_series_id || "";
+        const records = fc.sign_records || [];
+        debug(`${tag} 读到 series_id=${seriesId || "(空)"} records=${records.map((r) => r.sign_date + ":" + r.sign_status).join(",")}`);
+
+        // 今天已签则跳过(sign_records 里今天 sign_status==signed)
+        const todayRec = records.find((r) => r && r.sign_date === today);
+        if (todayRec && todayRec.sign_status === "signed") {
+            $.results.push(`✅ ${tag}:已打卡`);
+            return;
+        }
+
+        // 2) 签到:有序列就复用(is_new_sign_series=false),无序列才新建
+        const signIn = async (sid, isNew) => {
+            const reqObj = {
+                component_uniq_number: {
+                    activity_number: FLZX.activity_number,
+                    page_number: FLZX.page_number,
+                    component_number: comp.component_number,
+                    component_node_id: comp.component_node_id,
+                },
+                component_type: comp.type,
+                component_action: "fragment_collect.sign_in",
+                fragment_collect: { sign_date: today, series_id: sid, is_new_sign_series: isNew },
+            };
+            const r = await httpReq("POST", COMPONENT, { body: JSON.stringify(reqObj) });
+            return { r, j: safeJson(r.body) };
+        };
+        let isNew = !seriesId;
+        let { r, j } = await signIn(seriesId, isNew);
+        // 上一个序列周期已结束 → 服务端回「sign date <今天> not in series」,这时才新建序列
+        if (!isNew && /not in se/i.test((r.body || ""))) {
+            debug(`${tag} 旧序列已结束,新建序列: ${r.body.slice(0, 200)}`);
+            isNew = true;
+            ({ r, j } = await signIn("", true));
+        }
+        if (!j) {
+            $.results.push(`❌ ${tag}:无响应`);
+            debug(`${tag} 响应: ${r.body.slice(0, 300)}`);
+            return;
+        }
+        if (j.result !== "ok") {
+            const st = classify(j.msg || j.ext_msg, "已打卡");
+            $.results.push(`${st.e} ${tag}:${st.t}`);
+            if (st.e !== "✅") debug(`${tag} 响应: ${r.body.slice(0, 300)}`);
+            return;
+        }
+        const inner = (j.data || {}).fragment_collect || {};
+        if (inner.success === true) {
+            $.results.push(`✅ ${tag}:成功${isNew ? "(新序列)" : ""}`);
+        } else {
+            const st = classify(inner.reason || j.msg, "已打卡");
+            $.results.push(`${st.e} ${tag}:${st.t}`);
+            if (st.e !== "✅") debug(`${tag} 响应: ${r.body.slice(0, 300)}`);
+        }
+    } catch (e) {
+        $.results.push(`❌ ${tag}:异常`);
+        $.log(`[ERROR] ${tag}: ${e}`);
+    }
+}
+
+// ============ 任务:天天抽奖(lottery_v2,免费次数 10 点后才刷新)============
+// 免费抽奖次数(lottery_list[].times)在每天 10:00 之后才刷出来(实测 cron 10:00 那刻常是 0、
+// 10:05 才变 1)。旧实现不看次数直接 exec,撞 0 次 → 服务端回 10005,被误判成「已达上限」。
+// 改为先读 page_info 的 times:有次数才抽、没次数如实报(不再假报已达上限);session_id 动态取。
+async function taskLottery() {
+    const tag = "天天抽奖";
+    const comp = COMPONENTS.lottery;
+    try {
+        const list = await fetchPageInfo();
+        const node = findComp(list, comp.component_number, comp.component_node_id);
+        const lv = (node && node.lottery_v2) || {};
+        const sessions = lv.lottery_list || [];
+        // 优先进行中的场次,取不到再退活动内置 session_id(3002)
+        const sess = sessions.find((s) => s && s.session_status === "IN_PROGRESS") || sessions[0];
+        const sessionId = (sess && sess.session_id) || comp.session_id;
+        const times = (sess && sess.times) || 0;
+
+        if (times < 1) {
+            // 免费次数还没刷出来(cron 跑太早)= 正常,如实报,别误判已达上限
+            $.results.push(`✅ ${tag}:今日暂无免费次数`);
+            return;
+        }
+
+        const reqObj = {
+            component_uniq_number: {
+                activity_number: FLZX.activity_number,
+                page_number: FLZX.page_number,
+                component_number: comp.component_number,
+                component_node_id: comp.component_node_id,
+            },
+            component_type: comp.type,
+            component_action: "lottery_v2.exec",
+            lottery_v2: { session_id: sessionId },
+        };
+        const r = await httpReq("POST", COMPONENT, { body: JSON.stringify(reqObj) });
+        const j = safeJson(r.body);
+        const inner = (j && j.data && j.data.lottery_v2) || {};
+        if (j && j.result === "ok" && inner.success === true) {
+            $.results.push(`✅ ${tag}:成功${inner.reward_name ? " " + inner.reward_name : ""}`);
+        } else {
+            // 极少数:刚读到次数但 exec 时已被用掉 → error_code 10005 归「次数用完」
+            let reason = inner.send_msg || "";
+            if (!reason && inner.error_code === 10005) reason = "次数用完";
+            const st = classify(reason || (j && j.msg), "已完成");
+            $.results.push(`${st.e} ${tag}:${st.t}`);
+            if (st.e !== "✅") debug(`${tag} 响应: ${(r.body || "").slice(0, 300)}`);
+        }
+    } catch (e) {
+        $.results.push(`❌ ${tag}:异常`);
+        $.log(`[ERROR] ${tag}: ${e}`);
+    }
+}
+
+// ============ 任务:会员免费试用(瓜分奖品,divide_prize)============
+// 先 preview 拿当天奖品(session_id/cycle_id 每期变,不硬编码),三个全部申领(均次日开奖)。
+// 逐个状态写清楚:✓=本次申领成功、已申领、已领完、没资格、已达上限等。
+
+async function taskTrial() {
+    const tag = "会员试用";
+    try {
+        const base = {
+            activity_number: FLZX.activity_number,
+            page_number: FLZX.page_number,
+            component_number: COMPONENTS.trial.component_number,
+            component_node_id: COMPONENTS.trial.component_node_id,
+        };
+        const callTrial = async (action, extra) => {
+            const reqObj = { component_uniq_number: base, component_type: COMPONENTS.trial.type, component_action: action };
+            for (const k in extra) reqObj[k] = extra[k];
+            const r = await httpReq("POST", COMPONENT, { body: JSON.stringify(reqObj) });
+            return safeJson(r.body);
+        };
+        const short = (t) => String(t || "奖品").replace(/超级会员/g, ""); // 7天卡 / 月卡 / 3个月卡
+
+        // preview 列出当天奖品
+        const pv = await callTrial("divide_prize.preview", {});
+        const details = (((pv || {}).data || {}).divide_prize || {}).divide_prize_details || [];
+        // 没明细 / 三档都已申领 → 直接收成一句(正常完成,不逐项罗列)
+        if (!details.length || details.every((d) => d.has_join)) {
+            $.results.push(`✅ ${tag}:全部已申请`);
+            return;
+        }
+
+        // 三个全领(均次日开奖),无优先;逐个申领,动作间隔避风控,每项状态单独写清。
+        // 行级图标:只有出现真问题(已领完/没资格/原文异常)才 ⚠️,否则 ✅。
+        const parts = [];
+        let allGood = true;
+        let acted = 0;
+        for (const d of details) {
+            const name = short(d.title);
+            if (d.has_join) { parts.push(`${name}已申请`); continue; }
+            if (d.stock != null && d.stock <= 0) { parts.push(`${name}已领完`); allGood = false; continue; }
+            if (acted > 0) await sleep(jitter(ACTION_GAP));
+            acted++;
+            const su = await callTrial("divide_prize.sign_up", {
+                divide_prize: { cycle_id: d.cycle_id, session_id: `${d.session_id}_${beijingDate()}` },
+            });
+            const inner = ((su || {}).data || {}).divide_prize || {};
+            if (su && su.result === "ok" && inner.success === true) {
+                parts.push(`${name}✓`);
+            } else {
+                const st = classify(inner.reason || (su && su.msg), "已申请");
+                parts.push(`${name}${st.t}`);
+                if (st.e !== "✅") { allGood = false; debug(`${tag} ${d.title}: ${JSON.stringify(su).slice(0, 200)}`); }
+            }
+        }
+        // 三档全部到位(本次成功或之前已申请)→ 折叠成一句;有问题才逐项罗列
+        $.results.push(allGood ? `✅ ${tag}:全部已申请` : `⚠️ ${tag}:${parts.join(" ")}`);
+    } catch (e) {
+        $.results.push(`❌ ${tag}:异常`);
+        $.log(`[ERROR] ${tag}: ${e}`);
+    }
+}
+
+// ============ 任务:小程序每日打卡(请求头签名)============
+// 打卡接口在 personal-bus 域,鉴权 = wps_sid(Cookie)+ 固定 X-CSRFToken + Signature 头。
+// Signature = HMAC-SHA256( s_key + MD5(body) + Date , ss )(均现拉,无内嵌密钥):
+//   s_key 来自 clock_in/v1/info(每账号每日变);ss 来自 CONF 配置端点(活动级盐)。
+
+async function taskClockIn() {
+    const tag = "小程序打卡";
+    try {
+        const sid = curSid;
+
+        // 整点 cron 可能精确撞上 10:00:00 的后端尖峰(尤其只单独开这一项时)→ 先错峰几秒再打首个请求
+        await sleep(jitter([3, 10]));
+
+        // 动态盐 ss(配置端点在 CDN,不需登录);整点 cron 易撞网络抖动 → 与 s_key 一样重试
+        let ss = "", cfBody = "";
+        for (let i = 0; i < 2 && !ss; i++) {
+            if (i > 0) await sleep(2000);
+            const cf = await rawReq("GET", CLOCK_CONF, {});
+            cfBody = cf.body || "";
+            ss = (((safeJson(cfBody) || {}).data || {}).value || {}).ss;
+        }
+
+        // 动态密钥 s_key(带 wps_sid):info 接口在整点 10:00 后端负载尖峰时偶发应用层错
+        // (msg:"invalid connection",非 cookie 失效——手动错峰跑就正常)。重试 4 次 + 递增退避,
+        // 尽量盖过尖峰窗口;退避序列 0/3/6/9s,总耗时上限约 18s(clockin 排首位,不挤占后续任务)。
+        let s_key = "", infBody = "";
+        const backoff = [0, 3000, 6000, 9000];
+        for (let i = 0; i < backoff.length && !s_key; i++) {
+            if (backoff[i]) await sleep(backoff[i]);
+            // 带上与真客户端一致的分页参数:s_key 不带也能回,但 reward_list(领昨日奖励要用)
+            // 不带 page_size 实测可能回空 → 领奖永远扫不到东西。对齐真请求,确保列表完整返回。
+            const inf = await rawReq("GET", `${CLOCK_INFO}?client_type=1&page_index=0&page_size=10`, { sid });
+            infBody = inf.body || "";
+            s_key = ((safeJson(infBody) || {}).data || {}).s_key;
+            if (!s_key) debug(`${tag} info 重试 ${i + 1}/${backoff.length}: ${infBody.slice(0, 120)}`);
+        }
+
+        if (!ss || !s_key) {
+            // 服务端/网络偶发错,优雅降级为接口异常(不抛 ❌,写清是 ss 还是 s_key 没拿到)
+            const which = !ss ? "ss" : "s_key";
+            const src = !ss ? cfBody : infBody;
+            const m = ((safeJson(src) || {}).msg) || src.slice(0, 60) || `缺 ${which}`;
+            $.results.push(`⚠️ ${tag}:接口异常(取 ${which} 失败:${m})`);
+            debug(`${tag} info: ss=${!!ss} s_key=${!!s_key} cf=${cfBody.slice(0, 120)} inf=${infBody.slice(0, 120)}`);
+            return;
+        }
+
+        // body 键名排序后做规范 JSON,与服务端校验口径一致
+        const bodyStr = canonicalJSON({ client_type: 1 });
+        const date = new Date().toUTCString();
+        const signature = hmacSha256Hex(s_key + md5Hex(bodyStr) + date, ss);
+
+        const r = await rawReq("POST", CLOCK_IN, { sid, body: bodyStr, date, signature });
+        const j = safeJson(r.body);
+        if (j && j.result === "ok") {
+            const d = j.data || {};
+            const rw = d.reward_name || (d.prize && d.prize.name) || (d.reward && d.reward.name) || "";
+            $.results.push(`✅ ${tag}:成功${rw ? " " + rw : ""}`);
+        } else {
+            const st = classify(j && j.msg, "已打卡");
+            $.results.push(`${st.e} ${tag}:${st.t}`);
+            if (st.e !== "✅") debug(`${tag} 响应: ${r.body.slice(0, 300)}`);
+        }
+
+        // 领取昨日打卡奖励(奖励次日开放、隔天作废)。与打卡无关,不论今天签没签都尝试领。
+        await claimClockInRewards(infBody, sid, s_key, ss);
+    } catch (e) {
+        $.results.push(`❌ ${tag}:异常`);
+        $.log(`[ERROR] ${tag}: ${e}`);
+    }
+}
+
+// 领取昨日打卡奖励:reward_list 里 reward_status==1 的(1=可领取/昨日签到今日开放)逐个 POST。
+// 复用打卡同一套 Signature(s_key+MD5(body)+Date 用 ss 做 HMAC);body 带 reward_id + clock_in_time。
+// 奖励是 PDF/图片/AI 体验等 1 天权益,不领次日作废;真正发放靠这一个接口,不需要微信授权 code。
+async function claimClockInRewards(infBody, sid, s_key, ss) {
+    try {
+        const list = (((safeJson(infBody) || {}).data || {}).reward_list || {}).list || [];
+        const pend = list.filter((rw) => rw && rw.reward_status === 1);
+        // 诊断:打印整张奖励表的状态分布(0=今天签明天开放 / 1=可领 / 2=已过期 / 3=已领),
+        // 用来区分两种「领不到」:列表空=接口/参数没取到;有奖励但无 1=开放时机没到。
+        debug(`奖励表(${list.length}): ${list.map((rw) => `${rw.reward_id}=${rw.reward_status}`).join(" ") || "空"}`);
+        if (!pend.length) {
+            // 空场也报一行,避免「跑没跑、有没有可领」全靠猜;两种成因分开提示
+            $.results.push(list.length ? "ℹ️ 昨日奖励:暂无可领(未到开放时间)" : "⚠️ 领奖:未取到奖励列表");
+            return;
+        }
+
+        const got = [], fail = [];
+        for (const rw of pend) {
+            const body = canonicalJSON({ client_type: 1, reward_id: rw.reward_id, clock_in_time: rw.clock_in_time });
+            const date = new Date().toUTCString();
+            const signature = hmacSha256Hex(s_key + md5Hex(body) + date, ss);
+            const r = await rawReq("POST", CLOCK_REWARD, { sid, body, date, signature });
+            const j = safeJson(r.body);
+            const name = rw.sku_name || rw.mb_name || "奖励";
+            // 成功响应 data.reward_status===true
+            if (j && j.result === "ok" && (j.data || {}).reward_status === true) got.push(name);
+            else { fail.push(name); debug(`领奖 ${name}(${rw.reward_id}) 失败: ${(r.body || "").slice(0, 200)}`); }
+            await sleep(jitter(ACTION_GAP)); // 多个奖励之间留间隔
+        }
+        if (got.length) $.results.push(`✅ 领昨日奖励:${got.join("、")}`);
+        if (fail.length) $.results.push(`⚠️ 待领奖励未领成功(可去小程序手动领):${fail.join("、")}`);
+    } catch (e) {
+        $.log(`[ERROR] 领昨日奖励: ${e}`);
+    }
+}
+
+// 小程序打卡专用请求:personal-bus 域,X-CSRFToken + Signature 鉴权(与 personal-act 系列 header 不同,单独隔离)
+function rawReq(method, url, { sid, body, date, signature } = {}) {
+    const headers = { "User-Agent": MINI_UA, "Accept": "*/*", "X-CSRFToken": "1234567890" };
+    if (sid) headers["Cookie"] = `wps_sid=${sid};csrf=1234567890`;
+    if (body) headers["Content-Type"] = "application/json";
+    if (signature) headers["Signature"] = signature;
+    if (date) headers["Date"] = date;
+    return new Promise((resolve, reject) => {
+        const cb = (err, resp, data) =>
+            err ? reject(err) : resolve({ status: (resp && (resp.status || resp.statusCode)) || 0, body: data || "" });
+        method === "POST" ? $.post({ url, headers, body }, cb) : $.get({ url, headers, body }, cb);
+    });
+}
+
+// 键名排序后 JSON.stringify(与小程序源码 d(t) 的规范化口径一致)
+function canonicalJSON(obj) {
+    const sorted = Object.keys(obj).sort().reduce((a, k) => ((a[k] = obj[k]), a), {});
+    return JSON.stringify(sorted);
+}
+
+// ============ HTTP(携带 wps_sid;签到带 token 头)============
+
+function httpReq(method, url, { body, token } = {}) {
+    const sid = curSid;
+    const headers = {
+        "User-Agent": UA,
+        "Cookie": `wps_sid=${sid}; wps_sids=${sid}`,
+        "Origin": "https://personal-act.wps.cn",
+        "Referer": "https://personal-act.wps.cn/",
+    };
+    if (body) headers["Content-Type"] = "application/json";
+    if (token) headers["token"] = token;
+    return new Promise((resolve, reject) => {
+        const req = { url, headers, body };
+        const cb = (err, resp, data) => {
+            if (err) return reject(err);
+            resolve({ status: (resp && (resp.status || resp.statusCode)) || 0, body: data || "" });
+        };
+        method === "POST" ? $.post(req, cb) : $.get(req, cb);
+    });
+}
+
+function safeJson(s) {
+    try { return JSON.parse(s); } catch (e) { return null; }
+}
+
+// 把服务端各种提示归类成清晰、正确的状态文案。
+// 返回 { e: 标记, t: 文案 };doneLabel = 本任务「已完成」的说法(已签到/已打卡/已申领/已领取/已完成)。
+// ✅ = 已做过 / 已达上限(都属正常完结);⚠️ = 没领到(已领完/没资格/其它异常,需留意)。
+function classify(msg, doneLabel) {
+    const m = String(msg || "");
+    if (!m) return { e: "⚠️", t: "未成功" };
+    if (/已签|has sign/i.test(m)) return { e: "✅", t: "已签到" };
+    if (/Duplicate entry|已领取|已申领|已参与|已参加|已报名|已完成|重复|repeat|already/i.test(m)) return { e: "✅", t: doneLabel || "已完成" };
+    if (/无.*次数|没有.*次数|次数.*(用完|不足|为0)|达到?.*上限|已达.*上限|超(出|过).*次数|reach limit|out of limit|上限/i.test(m)) return { e: "✅", t: "已达上限" };
+    if (/售罄|领完|抢完|发完|抢光|领光|out of stock|库存(不足)?|no stock|sold out|stock/i.test(m)) return { e: "⚠️", t: "已领完" };
+    if (/资格|不满足|未满足|不符合|无权限|没有权限|没有资格|not (match|qualified)|不在.*(范围|名单)|未达条件/i.test(m)) return { e: "⚠️", t: "没资格" };
+    // 其它服务端原文,原样写清楚(截短)
+    return { e: "⚠️", t: m.length > 30 ? m.slice(0, 30) + "…" : m };
+}
+
+// 北京时间 YYYY-MM-DD(青龙服务器可能是 UTC,固定 +8)
+function beijingDate() {
+    const d = new Date(Date.now() + 8 * 3600 * 1000);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 在 [min,max] 秒区间取随机毫秒
+function jitter([min, max]) {
+    return Math.floor((min + Math.random() * (max - min)) * 1000);
+}
+
+// aesKey: 22 位随机 base36 + 10 位 unix 秒(共 32 字符)
+function genAesKey() {
+    const cs = "0123456789abcdefghijklmnopqrstuvwxyz";
+    let s = "";
+    for (let i = 0; i < 22; i++) s += cs[Math.floor(Math.random() * 36)];
+    return s + Math.floor(Date.now() / 1000);
+}
+
+// ============ 纯 JS 加密工具(AES-CBC-Pkcs7 + RSA PKCS#1 v1.5,BigInt 实现)============
+
+function modpow(base, exp, mod) {
+    let result = 1n;
+    base %= mod;
+    while (exp > 0n) {
+        if (exp & 1n) result = (result * base) % mod;
+        exp >>= 1n;
+        base = (base * base) % mod;
+    }
+    return result;
+}
+
+// RSA 公钥加密:pemB64 = encrypt/key 返回的 data(base64 的 PKCS#1 PEM)→ 解出 n,e → PKCS#1 v1.5 type2 → base64 密文
+function rsaEncryptB64(msg, pemB64) {
+    const pem = bytesUtf8(b64dec(pemB64));
+    const der = b64dec(pem.replace(/-----[^-]+-----/g, "").replace(/\s/g, ""));
+    let p = 0;
+    p++; // SEQUENCE tag
+    let sl = der[p++];
+    if (sl & 0x80) p += sl & 0x7f; // 跳过长度字节
+    const readInt = () => {
+        p++; // INTEGER tag
+        let l = der[p++];
+        if (l & 0x80) {
+            let nb = l & 0x7f;
+            l = 0;
+            for (let i = 0; i < nb; i++) l = (l << 8) | der[p++];
+        }
+        let v = 0n;
+        for (let i = 0; i < l; i++) v = (v << 8n) | BigInt(der[p++]);
+        return v;
+    };
+    const n = readInt(), e = readInt();
+    let k = 0, nn = n;
+    while (nn > 0n) { k++; nn >>= 8n; } // 模数字节数(RSA-512 = 64)
+
+    const m = utf8Bytes(msg);
+    const psLen = k - 3 - m.length;
+    if (psLen < 8) throw new Error("RSA 明文过长");
+    const block = [0x00, 0x02];
+    for (let i = 0; i < psLen; i++) block.push(1 + Math.floor(Math.random() * 255)); // 非零随机填充
+    block.push(0x00);
+    for (const b of m) block.push(b);
+
+    let mm = 0n;
+    for (const b of block) mm = (mm << 8n) | BigInt(b);
+    let hex = modpow(mm, e, n).toString(16);
+    while (hex.length < k * 2) hex = "0" + hex;
+    const cb = [];
+    for (let i = 0; i < hex.length; i += 2) cb.push(parseInt(hex.substr(i, 2), 16));
+    return b64enc(cb);
+}
+
+const _SB = [], _ISB = [];
+(function () {
+    const p = [], l = [];
+    let x = 1;
+    for (let i = 0; i < 256; i++) {
+        p[i] = x;
+        x ^= (x << 1) ^ (x & 0x80 ? 0x11b : 0);
+        p[i] &= 0xff;
+    }
+    for (let i = 0; i < 255; i++) l[p[i]] = i;
+    let si = 0;
+    for (let i = 0; i < 256; i++) {
+        let xx = si ? p[255 - l[si]] : 0;
+        let t = xx;
+        for (let r = 0; r < 4; r++) {
+            t = ((t << 1) | (t >>> 7)) & 0xff;
+            xx ^= t;
+        }
+        xx = (xx ^ 0x63) & 0xff;
+        _SB[si] = xx;
+        _ISB[xx] = si;
+        si = si ? p[(l[si] + 1) % 255] : 1;
+    }
+})();
+const _RCON = [1, 2, 4, 8, 16, 32, 64, 128, 27, 54];
+function _xt(a) { return ((a << 1) ^ (a & 0x80 ? 0x11b : 0)) & 0xff; }
+function _mul(a, b) {
+    let r = 0;
+    for (; b; b >>= 1) {
+        if (b & 1) r ^= a;
+        a = _xt(a);
+    }
+    return r;
+}
+function _keyExp(key) {
+    const Nk = key.length / 4, Nr = Nk + 6, w = [];
+    for (let i = 0; i < Nk; i++) w[i] = [key[4 * i], key[4 * i + 1], key[4 * i + 2], key[4 * i + 3]];
+    for (let i = Nk; i < 4 * (Nr + 1); i++) {
+        let t = w[i - 1].slice();
+        if (i % Nk === 0) {
+            t.push(t.shift());
+            t = t.map((b) => _SB[b]);
+            t[0] ^= _RCON[i / Nk - 1];
+        } else if (Nk > 6 && i % Nk === 4) {
+            t = t.map((b) => _SB[b]);
+        }
+        w[i] = w[i - Nk].map((b, j) => b ^ t[j]);
+    }
+    return { w, Nr };
+}
+function _enc(inp, ks) {
+    let s = [[], [], [], []];
+    for (let i = 0; i < 16; i++) s[i % 4][i >> 2] = inp[i];
+    const ar = (k) => {
+        for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) s[r][c] ^= k[c][r];
+    };
+    ar(ks.w.slice(0, 4));
+    for (let rd = 1; rd < ks.Nr; rd++) {
+        for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) s[r][c] = _SB[s[r][c]];
+        for (let r = 1; r < 4; r++) {
+            const row = s[r].slice();
+            for (let c = 0; c < 4; c++) s[r][c] = row[(c + r) % 4];
+        }
+        for (let c = 0; c < 4; c++) {
+            const a = [s[0][c], s[1][c], s[2][c], s[3][c]];
+            s[0][c] = _mul(a[0], 2) ^ _mul(a[1], 3) ^ a[2] ^ a[3];
+            s[1][c] = a[0] ^ _mul(a[1], 2) ^ _mul(a[2], 3) ^ a[3];
+            s[2][c] = a[0] ^ a[1] ^ _mul(a[2], 2) ^ _mul(a[3], 3);
+            s[3][c] = _mul(a[0], 3) ^ a[1] ^ a[2] ^ _mul(a[3], 2);
+        }
+        ar(ks.w.slice(4 * rd, 4 * rd + 4));
+    }
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) s[r][c] = _SB[s[r][c]];
+    for (let r = 1; r < 4; r++) {
+        const row = s[r].slice();
+        for (let c = 0; c < 4; c++) s[r][c] = row[(c + r) % 4];
+    }
+    ar(ks.w.slice(4 * ks.Nr, 4 * ks.Nr + 4));
+    const out = [];
+    for (let i = 0; i < 16; i++) out[i] = s[i % 4][i >> 2];
+    return out;
+}
+function utf8Bytes(str) {
+    const out = [];
+    for (const ch of unescape(encodeURIComponent(str))) out.push(ch.charCodeAt(0));
+    return out;
+}
+function bytesUtf8(b) {
+    let s = "";
+    for (const x of b) s += String.fromCharCode(x);
+    return decodeURIComponent(escape(s));
+}
+const _B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function b64enc(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 3) {
+        const b0 = bytes[i], b1 = bytes[i + 1], b2 = bytes[i + 2];
+        s += _B64[b0 >> 2] + _B64[((b0 & 3) << 4) | (b1 >> 4)];
+        s += i + 1 < bytes.length ? _B64[((b1 & 15) << 2) | (b2 >> 6)] : "=";
+        s += i + 2 < bytes.length ? _B64[b2 & 63] : "=";
+    }
+    return s;
+}
+function b64dec(str) {
+    const out = [];
+    let buf = 0, bits = 0;
+    for (const c of str) {
+        if (c === "=") break;
+        const v = _B64.indexOf(c);
+        if (v < 0) continue;
+        buf = (buf << 6) | v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push((buf >> bits) & 0xff);
+        }
+    }
+    return out;
+}
+// AES-256-CBC + Pkcs7,key/iv 为 UTF8 字符串,输出 base64
+function aesEncrypt(plain, keyStr, ivStr) {
+    const ks = _keyExp(utf8Bytes(keyStr));
+    const data = utf8Bytes(plain);
+    const pad = 16 - (data.length % 16);
+    for (let i = 0; i < pad; i++) data.push(pad);
+    let prev = utf8Bytes(ivStr);
+    const out = [];
+    for (let i = 0; i < data.length; i += 16) {
+        const blk = data.slice(i, i + 16).map((b, j) => b ^ prev[j]);
+        prev = _enc(blk, ks);
+        out.push(...prev);
+    }
+    return b64enc(out);
+}
+
+// ============ 纯 JS 哈希(MD5 + SHA-256 + HMAC-SHA256,小程序打卡签名用;均与 node:crypto 对拍一致)============
+
+function md5Hex(str) {
+    const rol = (n, c) => (n << c) | (n >>> (32 - c));
+    const s = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+    const K = [];
+    for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+    let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    const m = utf8Bytes(str);
+    const origLen = m.length;
+    m.push(0x80);
+    while (m.length % 64 !== 56) m.push(0);
+    const bitLen = origLen * 8;
+    for (let i = 0; i < 8; i++) m.push(Math.floor(bitLen / Math.pow(2, 8 * i)) & 0xff);
+    for (let off = 0; off < m.length; off += 64) {
+        const M = [];
+        for (let i = 0; i < 16; i++)
+            M[i] = (m[off + i * 4]) | (m[off + i * 4 + 1] << 8) | (m[off + i * 4 + 2] << 16) | (m[off + i * 4 + 3] << 24);
+        let A = a0, B = b0, C = c0, D = d0;
+        for (let i = 0; i < 64; i++) {
+            let F, g;
+            if (i < 16) { F = (B & C) | (~B & D); g = i; }
+            else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+            else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+            else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+            F = (F + A + K[i] + M[g]) >>> 0;
+            A = D; D = C; C = B;
+            B = (B + rol(F, s[i])) >>> 0;
+        }
+        a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+    }
+    const hexLE = (n) => { let h = ""; for (let i = 0; i < 4; i++) h += ((n >>> (i * 8)) & 0xff).toString(16).padStart(2, "0"); return h; };
+    return hexLE(a0) + hexLE(b0) + hexLE(c0) + hexLE(d0);
+}
+
+function sha256Bytes(bytes) {
+    const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+    let h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const m = bytes.slice();
+    const origLen = m.length;
+    m.push(0x80);
+    while (m.length % 64 !== 56) m.push(0);
+    const bitLen = origLen * 8;
+    for (let i = 7; i >= 0; i--) m.push(Math.floor(bitLen / Math.pow(2, 8 * i)) & 0xff);
+    const rotr = (n, c) => (n >>> c) | (n << (32 - c));
+    for (let off = 0; off < m.length; off += 64) {
+        const w = [];
+        for (let i = 0; i < 16; i++)
+            w[i] = ((m[off + i * 4] << 24) | (m[off + i * 4 + 1] << 16) | (m[off + i * 4 + 2] << 8) | (m[off + i * 4 + 3])) >>> 0;
+        for (let i = 16; i < 64; i++) {
+            const s0 = (rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3)) >>> 0;
+            const s1 = (rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10)) >>> 0;
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+        }
+        let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (let i = 0; i < 64; i++) {
+            const S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+            const ch = ((e & f) ^ (~e & g)) >>> 0;
+            const t1 = (hh + S1 + ch + K[i] + w[i]) >>> 0;
+            const S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+            const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+            const t2 = (S0 + maj) >>> 0;
+            hh = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+        }
+        h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
+        h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0;
+    }
+    const out = [];
+    for (const x of h) out.push((x >>> 24) & 0xff, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff);
+    return out;
+}
+
+const bytesToHex = (b) => b.map((x) => x.toString(16).padStart(2, "0")).join("");
+
+// HMAC-SHA256:key/msg 为 UTF8 字符串,输出 hex(crypto-js HmacSHA256(msg,key).toString() 同口径)
+function hmacSha256Hex(msgStr, keyStr) {
+    let key = utf8Bytes(keyStr);
+    if (key.length > 64) key = sha256Bytes(key);
+    while (key.length < 64) key.push(0);
+    const o = [], i = [];
+    for (let j = 0; j < 64; j++) { o.push(key[j] ^ 0x5c); i.push(key[j] ^ 0x36); }
+    const inner = sha256Bytes(i.concat(utf8Bytes(msgStr)));
+    return bytesToHex(sha256Bytes(o.concat(inner)));
+}
+
+// 保留当天带奖励的旧记录(状态、奖励文字、时间),合并本次拿到的资产、过期时间等;本次没有的沿用旧值
+function keepReward(old, rec) {
+    const out = { s: old.s, msg: old.msg, t: old.t, asset: old.asset, exp: old.exp };
+    for (const k in rec) if (rec[k] !== undefined && k !== "s" && k !== "msg") out[k] = rec[k];
+    return out;
+}
+
+// 签到状态协议 v1:写本次结果,并把自己登记进公共索引 checkin_registry(Loon/Surge/QX/Stash 通用,不依赖 Env)
+function checkinReport(key, rec, info) {
+    const read = (k) => (typeof $prefs !== "undefined" ? $prefs.valueForKey(k) : $persistentStore.read(k));
+    const write = (v, k) => (typeof $prefs !== "undefined" ? $prefs.setValueForKey(v, k) : $persistentStore.write(v, k));
+    const registry = () => { try { return JSON.parse(read("checkin_registry") || "{}") || {}; } catch (e) { return {}; } };
+    write(JSON.stringify(Object.assign({ v: 1, t: Date.now(), name: info.name, author: info.author }, rec)), key);
+    const reg = registry();
+    if (JSON.stringify(reg[key]) === JSON.stringify(info)) return;
+    reg[key] = info;
+    write(JSON.stringify(reg), "checkin_registry");
+    if (!registry()[key]) console.log(`[checkin] ${key} 登记没写上,下次运行再补`);
+}
+
+function Env(s) {
+    this.name = s;
+    this.isSurge = () => typeof $httpClient !== "undefined";
+    this.isQuanX = () => typeof $task !== "undefined";
+    this.isLoon = () => typeof $loon !== "undefined";
+    this.log = (...a) => console.log(a.join("\n"));
+    this.msg = (t = this.name, s = "", b = "") => {
+        if (this.isSurge() || this.isLoon()) $notification.post(t, s, b);
+        else if (this.isQuanX()) $notify(t, s, b);
+        console.log(["", "====📣" + t + "====", s, b].filter(Boolean).join("\n"));
+    };
+    this._node = {}; // Node(青龙)内存兜底,种子来自环境变量
+    this.getdata = (k) => {
+        if (this.isSurge() || this.isLoon()) return $persistentStore.read(k);
+        if (this.isQuanX()) return $prefs.valueForKey(k);
+        if (typeof process !== "undefined" && process.env) return k in this._node ? this._node[k] : (process.env[k] || null);
+        return null;
+    };
+    this.setdata = (v, k) => {
+        if (this.isSurge() || this.isLoon()) return $persistentStore.write(v, k);
+        if (this.isQuanX()) return $prefs.setValueForKey(v, k);
+        this._node[k] = v;
+        return true;
+    };
+    this.get = (req, cb) => this.send(req, "GET", cb);
+    this.post = (req, cb) => this.send(req, "POST", cb);
+    this.send = (req, method, cb) => {
+        if (this.isSurge() || this.isLoon()) {
+            const fn = method === "POST" ? $httpClient.post : $httpClient.get;
+            fn(req, (err, resp, data) => {
+                if (resp) { resp.body = data; resp.statusCode = resp.status || resp.statusCode; }
+                cb(err, resp, data);
+            });
+        } else if (this.isQuanX()) {
+            req.method = method;
+            $task.fetch(req).then(
+                (r) => { r.status = r.statusCode; cb(null, r, r.body); },
+                (e) => cb(e.error || e, null, null)
+            );
+        } else {
+            // Node(青龙)
+            const https = require("https");
+            const u = new URL(req.url);
+            const r = https.request(
+                { hostname: u.hostname, path: u.pathname + u.search, method, headers: req.headers },
+                (resp) => {
+                    let d = "";
+                    resp.on("data", (c) => (d += c));
+                    resp.on("end", () => cb(null, { status: resp.statusCode, statusCode: resp.statusCode }, d));
+                }
+            );
+            r.on("error", (e) => cb(e, null, null));
+            if (req.body) r.write(req.body);
+            r.end();
+        }
+    };
+    this.done = (v = {}) => { if (typeof $done !== "undefined") $done(v); };
+}
