@@ -1,7 +1,9 @@
 #!name=WPS签到
+# 2026-12-19 修正：wps.js 的 user_id 由字符串改为数字（Number(uid)），
+# 修复「每日签到:json: cannot unmarshal string …」报错；面板包装脚本同步指向修正版。
 #!desc=WPS Office 每日签到 + 福利中心多项任务，支持策略组面板显示签到结果与点击手动刷新签到
 #!category=✅签到
-#!arguments=TIMEOUT:120,CRONEXP: 24 0 * * *
+#!arguments=TIMEOUT:120,CRONEXP:24 0 * * *
 #!icon=https://githubusercontent.com
 
 # > 😀 WPS Office 每日签到 + 福利中心多项任务
@@ -16,7 +18,7 @@
 WPS Cookie = type=http-request,pattern=^https:\/\/personal-act\.wps\.cn\/activity-rubik\/activity\/page_info,requires-body=false,max-size=0,script-path=https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.cookie.js
 
 # > WPS定时自动签到（原脚本）
-WPS签到 = type=cron,cronexp={{{CRONEXP}}},timeout={{{TIMEOUT}}},wake-system=1,script-path=https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.js
+WPS签到 = type=cron,cronexp={{{CRONEXP}}},timeout={{{TIMEOUT}}},wake-system=1,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/wps/wps.js
 
 # > WPS面板手动触发签到（包装脚本，用于捕获结果并渲染到 Panel）
 WPS面板签到 = type=generic,timeout={{{TIMEOUT}}},script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/wps/wpsPanel.js
