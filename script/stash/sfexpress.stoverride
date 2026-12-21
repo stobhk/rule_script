@@ -1,0 +1,52 @@
+# [备份] 依赖已镜像到本仓库 script/stash/{js,icons}
+# 原始依赖地址：
+#   https://raw.githubusercontent.com/sanqi37777/Surge-Modules/main/Scripts/paperclip/sfexpress/sfexpress.js
+# 顺丰速运签到（Stash 覆写）
+# 转换自 Surge 模块：https://son.zhiaon.top/m/sfexpress-2.sgmodule
+# 原作者：MaYIHEI；三七/三仔维护 Surge 模块
+# 脚本：https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/sfexpress.js
+# 说明：脚本自带 Stash 兼容层（$httpClient / $persistentStore / $notification），未改动任何代码。
+#      抓取与签到共用同一份脚本，Stash 用 http.script（type: request）与 cron.script 分别引用。
+#      Surge 的 wake-system 在 Stash 无对应参数，已省略。
+
+name: 顺丰速运签到
+desc: 会员每日签到 + 积分任务。打开顺丰速运 App 进会员/积分页触发抓取，之后按设定时间自动签到。
+author: MaYIHEI / 三七 / 三仔（Surge 模块），Stash 覆写转换
+category: 签到
+
+arguments-version: 1
+arguments:
+  SIGN_TIME:
+    type: input
+    title: 签到时间
+    description: 5 段 Cron 表达式（分 时 日 月 周），默认每天 05:05
+    default: "5 5 * * *"
+    required: true
+  MERGE:
+    type: switch
+    title: 并入签到汇总
+    description: 开启后不单独弹通知，交由签到汇总统一发送；未安装汇总模块时请保持关闭
+    default: false
+
+http:
+  mitm:
+    - ccsp-egmas.sf-express.com
+  script:
+    - name: sfexpress-checkin
+      match: '^https:\/\/ccsp-egmas\.sf-express\.com\/cx-app-member\/member\/app\/user\/universalSign'
+      type: request
+      require-body: true
+      engine: jsc
+
+cron:
+  script:
+    - name: sfexpress-checkin
+      cron: '${args.SIGN_TIME}'
+      timeout: 120
+      engine: jsc
+      argument: 'merge=${args.MERGE}'
+
+script-providers:
+  sfexpress-checkin:
+    url: https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/sfexpress.js
+    interval: 86400
