@@ -1,0 +1,202 @@
+# [备份] 依赖已镜像到本仓库 script/stash/{js,icons}
+# 原始依赖地址：
+#   https://raw.githubusercontent.com/sanqi37777/Surge-Modules/main/Scripts/quark_capture.js
+# 夸克网盘每日签到（Stash 覆写 · 带本地日志版）
+# 转换自 Surge 模块：https://son.zhiaon.top/m/quark-2.sgmodule
+# 作者：Muse（移植自 LDP924/auto-checkin）
+# 抓取脚本：https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/quark_capture.js（保持远程，未改动）
+# 签到脚本：基于上游 quark_sign.js 打补丁，仅增加本地日志，业务逻辑未变：
+#   - 每次运行输出 [夸克签到] 前缀日志到 Stash「日志」页
+#   - 成功/已签到：输出标题与逐行内容
+#   - 失败：输出失败原因、HTTP 状态码与响应片段、凭证缺失字段
+#   如需跟随上游更新，把 quark-checkin 的 payload 换回 url 即可（但会丢失日志）。
+# Surge 的 wake-system 在 Stash 无对应参数，已省略。
+
+name: 夸克网盘每日签到
+desc: 抓取夸克网盘 App 的 kps/sign/vcode 凭证存本地，每天自动签到领空间；成功与失败原因均写入本地日志。
+author: Muse（移植自 LDP924/auto-checkin），日志版补丁
+category: 自动化
+
+arguments-version: 1
+arguments:
+  SIGN_TIME:
+    type: input
+    title: 签到时间
+    description: 5 段 Cron 表达式（分 时 日 月 周），默认每天 04:45
+    default: "45 4 * * *"
+    required: true
+
+http:
+  mitm:
+    - drive-m.quark.cn
+  script:
+    - name: quark-capture
+      match: '^https:\/\/drive-m\.quark\.cn\/1\/clouddrive\/.*[?&]kps='
+      type: request
+      timeout: 10
+      engine: jsc
+
+cron:
+  script:
+    - name: quark-checkin
+      cron: '${args.SIGN_TIME}'
+      timeout: 60
+      engine: jsc
+
+script-providers:
+  quark-capture:
+    url: https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/quark_capture.js
+    interval: 86400
+  quark-checkin:
+    payload: |
+      // 夸克网盘每日签到 (Surge cron)
+      // 移植自 LDP924/auto-checkin 的 quark_sign.py (V2 移动端接口, 无签名算法):
+      //   1. GET  https://drive-m.quark.cn/1/clouddrive/capacity/growth/info?pr=ucpro&fr=android&kps=..&sign=..&vcode=..
+      //   2. 若今日未签: POST https://drive-m.quark.cn/1/clouddrive/capacity/growth/sign?<同上参数>
+      //      body = {"sign_cyclic": true}
+      // 凭证 (kps/sign/vcode) 由 quark_capture.js 抓包存入 $persistentStore (key: quark_cred)。
+      // 原脚本注明该凭证无自动续期: 过期只能重新抓包, 本脚本在失败时明确提示重抓。
+
+      var STORE_KEY = "quark_cred";
+      var BASE = "https://drive-m.quark.cn";
+
+      function convertBytes(b) {
+        var units = ["B", "KB", "MB", "GB", "TB", "PB"];
+        var i = 0;
+        var n = Number(b) || 0;
+        while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+        return n.toFixed(2) + " " + units[i];
+      }
+
+      function log(msg) {
+        // 写入 Stash 本地日志（App -> 日志，可按 [夸克签到] 过滤）
+        console.log("[夸克签到] " + msg);
+      }
+
+      function notify(subtitle, body) {
+        log("==== " + subtitle + " ====");
+        String(body || "").split("\n").forEach(function (line) { log("  " + line); });
+        $notification.post("夸克网盘签到", subtitle, body);
+      }
+
+      function fail(msg) {
+        notify("签到失败 ❌", msg);
+        $done();
+      }
+
+      function buildQs(cred) {
+        return "pr=ucpro&fr=android"
+          + "&kps=" + encodeURIComponent(cred.kps)
+          + "&sign=" + encodeURIComponent(cred.sign)
+          + "&vcode=" + encodeURIComponent(cred.vcode);
+      }
+
+      function requestJson(options, cb) {
+        var method = (options.method || "GET").toLowerCase();
+        var req = {
+          url: options.url,
+          headers: { "User-Agent": "Mozilla/5.0" },
+          timeout: 20
+        };
+        if (options.body !== undefined) {
+          req.body = JSON.stringify(options.body);
+          req.headers["Content-Type"] = "application/json";
+        }
+        var brief = options.url.split("?")[0];
+        log("请求 " + method.toUpperCase() + " " + brief);
+        $httpClient[method](req, function (error, response, data) {
+          if (error) {
+            log("请求异常 " + method.toUpperCase() + " " + brief + " -> " + String(error));
+            cb(new Error(String(error)));
+            return;
+          }
+          var status = response && response.status ? response.status : 0;
+          if (status !== 200) {
+            // 与原脚本一致: 非 200 时把响应体带出来定性 (凭证失效 / 风控等)
+            var msg = "HTTP " + status + ": " + String(data || "").slice(0, 300);
+            log("请求失败 " + method.toUpperCase() + " " + brief + " -> " + msg);
+            cb(new Error(msg));
+            return;
+          }
+          try { cb(null, JSON.parse(data)); }
+          catch (e) {
+            log("响应解析失败 " + brief + " -> 前 200 字: " + String(data || "").slice(0, 200));
+            cb(new Error("响应不是 JSON: " + String(data || "").slice(0, 200)));
+          }
+        });
+      }
+
+      function main() {
+        log("开始签到（触发方式: " + (typeof $request !== "undefined" ? "请求" : "定时/手动") + "）");
+        var raw = $persistentStore.read(STORE_KEY);
+        if (!raw) {
+          log("本地无凭证 " + STORE_KEY + "，已终止");
+          fail("还没有凭证。请先开着 Stash 打开夸克网盘 App, 进入签到领空间/抽奖页面, 让抓取脚本拿到 kps/sign/vcode 后再试。");
+          return;
+        }
+        var cred;
+        try { cred = JSON.parse(raw); } catch (e) { cred = null; }
+        if (!cred || !cred.kps || !cred.sign || !cred.vcode) {
+          log("本地凭证不完整，缺失字段: " + ["kps", "sign", "vcode"].filter(function (k) { return !cred || !cred[k]; }).join(","));
+          fail("本地凭证不完整。请重新打开夸克网盘 App 的签到领空间页面抓一次凭证。");
+          return;
+        }
+        var qs = buildQs(cred);
+
+        requestJson({ url: BASE + "/1/clouddrive/capacity/growth/info?" + qs }, function (err, r) {
+          if (err) {
+            fail("获取成长信息失败: " + err.message + "\n凭证可能已过期, 请重新打开夸克 App 签到页抓包刷新。");
+            return;
+          }
+          var info = r && r.data;
+          if (!info) {
+            fail("获取成长信息失败 (返回无 data" + (r && r.message ? ": " + r.message : "") + ")。凭证可能已过期, 请重新抓包。");
+            return;
+          }
+          var vip = info["88VIP"] ? "88VIP" : "普通用户";
+          var total = convertBytes(info.total_capacity);
+          var signCap = info.cap_composition ? (info.cap_composition.sign_reward || 0) : 0;
+          var cap = info.cap_sign || {};
+          var head = vip + "\n💾 总容量 " + total + ", 签到累计 " + convertBytes(signCap);
+          log("成长信息: " + vip + "，总容量 " + total + "，签到累计 " + convertBytes(signCap)
+            + "，今日已签=" + (cap.sign_daily ? "是" : "否")
+            + "，连签 " + (cap.sign_progress || 0) + "/" + (cap.sign_target || 0));
+
+          if (cap.sign_daily) {
+            notify("今日已签到 ✅",
+              head + "\n今日奖励 " + convertBytes(cap.sign_daily_reward) + " 已计入容量, 连签 (" + cap.sign_progress + "/" + cap.sign_target + ")");
+            $done();
+            return;
+          }
+
+          requestJson({
+            method: "POST",
+            url: BASE + "/1/clouddrive/capacity/growth/sign?" + qs,
+            body: { sign_cyclic: true }
+          }, function (err2, r2) {
+            if (err2) {
+              fail("签到请求失败: " + err2.message + "\n凭证可能已过期, 请重新抓包。");
+              return;
+            }
+            if (!r2 || !r2.data) {
+              fail("签到异常: " + ((r2 && r2.message) || "未知错误"));
+              return;
+            }
+            var reward = r2.data.sign_daily_reward;
+            log("签到接口返回成功，本次奖励 " + convertBytes(reward));
+            var body = head + "\n✅ 签到 +" + convertBytes(reward) + ", 连签 (" + ((cap.sign_progress || 0) + 1) + "/" + cap.sign_target + ")";
+            // 回读一次最新容量, 让通知里的累计数字是签到后的 (原脚本只报本次奖励, 此处多查一次)
+            requestJson({ url: BASE + "/1/clouddrive/capacity/growth/info?" + qs }, function (err3, r3) {
+              if (!err3 && r3 && r3.data) {
+                var newSignCap = r3.data.cap_composition ? (r3.data.cap_composition.sign_reward || 0) : signCap;
+                body = vip + "\n💾 总容量 " + convertBytes(r3.data.total_capacity) + ", 签到累计 " + convertBytes(newSignCap)
+                  + "\n✅ 本次签到 +" + convertBytes(reward) + ", 连签 (" + ((cap.sign_progress || 0) + 1) + "/" + cap.sign_target + ")";
+              }
+              notify("签到成功 ✅", body);
+              $done();
+            });
+          });
+        });
+      }
+
+      main();
