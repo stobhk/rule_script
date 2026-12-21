@@ -23,6 +23,7 @@
  *   · 脚本不内置任何账号信息；登录态由抓包脚本写入 $persistentStore（键 unicom_accounts）
  *   · 兼容 Surge / Stash：只使用 $httpClient / $persistentStore / $notification / $done
  */
+
 (function () {
   "use strict";
 
@@ -281,21 +282,43 @@
   }
 
   /* ================= 账号态 ================= */
+  /* 把 key/value 合并进一段原始 Cookie 串（同名覆盖），用于「原样回放 App 的 Cookie」 */
+  function mergeCookie(raw, obj) {
+    var pairs = [], seen = {};
+    String(raw || "").split(";").forEach(function (item) {
+      var i = item.indexOf("=");
+      if (i <= 0) return;
+      var k = item.slice(0, i).trim();
+      pairs.push([k, item.slice(i + 1).trim()]);
+      seen[k] = true;
+    });
+    for (var k2 in obj) {
+      var v = obj[k2];
+      if (v === undefined || v === null || v === "") continue;
+      if (seen[k2]) {
+        for (var j = 0; j < pairs.length; j++) if (pairs[j][0] === k2) pairs[j][1] = v;
+      } else pairs.push([k2, v]);
+    }
+    return pairs.map(function (p) { return p[0] + "=" + p[1]; }).join("; ");
+  }
+
   function cookieOf(acc) {
-    var parts = [
-      "TOKENID_COOKIE=chinaunicom-" + (acc.tokenIdCookie || ""),
-      "UNICOM_TOKENID=" + (acc.unicomTokenId || ""),
-      "sdkuuid=" + (acc.unicomTokenId || "")
-    ];
-    if (acc.token_online) parts.push("token_online=" + acc.token_online);
-    if (acc.appId) parts.push("appId=" + acc.appId);
-    if (acc.ecs_token) parts.push("ecs_token=" + acc.ecs_token);
-    return parts.join("; ");
+    var auto = {
+      TOKENID_COOKIE: "chinaunicom-" + (acc.tokenIdCookie || ""),
+      UNICOM_TOKENID: acc.unicomTokenId || "",
+      sdkuuid: acc.unicomTokenId || "",
+      token_online: acc.token_online || "",
+      appId: acc.appId || "",
+      ecs_token: acc.ecs_token || ""
+    };
+    // 抓到过 App 原始 Cookie 就原样回放（缺失的字段再补），比凭空拼更容易被服务端接受
+    if (acc.cookieRaw) return mergeCookie(acc.cookieRaw, auto);
+    return mergeCookie("", auto);
   }
 
   function baseHeaders(acc, extra) {
     var h = {
-      "User-Agent": UA_APP,
+      "User-Agent": acc.ua || UA_APP,
       "Accept": "application/json, text/plain, */*",
       "Cookie": cookieOf(acc)
     };
@@ -305,6 +328,15 @@
 
   /* 1) 用 token_online 换 ecs_token / 手机号 */
   function refreshSession(acc, cb) {
+    if (!acc.token_online) {
+      if (acc.ecs_token) {
+        log("本地没有 token_online，直接使用抓到的 ecs_token（iOS App 的登录态通常只带这个）");
+        cb(null, acc);
+      } else {
+        cb("本地既没有 token_online 也没有 ecs_token，请重新抓包");
+      }
+      return;
+    }
     var url = "https://m.client.10010.com/mobileService/onLine.htm";
     var body = formBody({
       isFirstInstall: "1",
@@ -612,35 +644,92 @@
   }
 
   /* ================= 抓包（降级用：从 App 请求里抓登录态） ================= */
+  function short(v) {
+    var s = String(v || "");
+    return s.length <= 12 ? s : (s.substring(0, 6) + "…(" + s.length + "位)");
+  }
+
   function captureFromRequest() {
     try {
       var url = ($request && $request.url) || "";
       var headers = ($request && $request.headers) || {};
-      var cookie = "";
-      for (var k in headers) { if (String(k).toLowerCase() === "cookie") { cookie = String(headers[k]); break; } }
-      if (!cookie) { log("抓包：请求无 Cookie，跳过"); $done({}); return; }
-      var kv = {};
-      cookie.split(";").forEach(function (item) {
+      var cookie = "", ua = "";
+      for (var k in headers) {
+        var lk = String(k).toLowerCase();
+        if (lk === "cookie") cookie = String(headers[k]);
+        else if (lk === "user-agent") ua = String(headers[k]);
+      }
+
+      // 把这次请求的 Cookie 名、可能的鉴权头全部打出来，便于判断登录态到底存在哪里
+      var kv = {}, names = [];
+      String(cookie || "").split(";").forEach(function (item) {
         var i = item.indexOf("=");
-        if (i > 0) kv[item.slice(0, i).trim()] = item.slice(i + 1).trim();
+        if (i <= 0) return;
+        var key = item.slice(0, i).trim();
+        kv[key] = item.slice(i + 1).trim();
+        names.push(key);
       });
+      var hdrNames = [], hdrAuth = [];
+      for (var h2 in headers) {
+        var lk2 = String(h2).toLowerCase();
+        if (lk2 === "cookie" || lk2 === "user-agent" || lk2 === "accept" || lk2 === "accept-language" ||
+            lk2 === "content-type" || lk2 === "content-length" || lk2 === "connection" || lk2 === "host") continue;
+        hdrNames.push(h2);
+        if (/token|auth|ticket|session|sign/i.test(String(h2))) hdrAuth.push(String(h2) + "=" + short(headers[h2]));
+      }
+      log("抓包诊断 " + String(url).split("?")[0]);
+      log("  Cookie 名(" + names.length + ")：" + (names.join(",") || "无"));
+      log("  其它请求头：" + (hdrNames.join(",") || "无"));
+      if (hdrAuth.length) log("  疑似鉴权头：" + hdrAuth.join(" | "));
+      ["token_online", "ecs_token", "tokenId", "token", "c_mobile", "desmobile", "appId"].forEach(function (n) {
+        if (kv[n]) log("  Cookie " + n + " = " + short(kv[n]));
+      });
+
+      // 认证信息多来源识别：token_online 优先，其次 ecs_token，再从疑似鉴权头里兜底
       var token = kv["token_online"] || "";
-      var appId = kv["appId"] || "";
-      if (!token) { log("抓包：" + (url.split("?")[0]) + " 的 Cookie 里没有 token_online，跳过"); $done({}); return; }
+      var ecs = kv["ecs_token"] || "";
+      if (!token && !ecs) {
+        for (var h3 in headers) {
+          if (!/token|authorization/i.test(String(h3))) continue;
+          var v = String(headers[h3] || "").replace(/^Bearer\s+/i, "").trim();
+          if (v.length >= 16) { ecs = v; break; }
+        }
+      }
+      if (!token && !ecs) {
+        log("  → 本次请求没有可用登录标识，跳过");
+        $done({});
+        return;
+      }
+
+      var mobile = kv["c_mobile"] || kv["desmobile"] || "";
+      if (!/^\d{11}$/.test(mobile)) mobile = "";
+      var identity = token || ecs;
       var list = readStore();
       var idx = -1;
       for (var j = 0; j < list.length; j++) {
-        if (list[j].token_online === token) { idx = j; break; }
+        if ((list[j].token_online && list[j].token_online === token) ||
+            (list[j].ecs_token && list[j].ecs_token === ecs)) { idx = j; break; }
       }
-      var rec = (idx >= 0) ? list[idx] : { uuid: uuid32(), unicomTokenId: uuid32(), tokenIdCookie: rand(32, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"), mobile: "" };
-      rec.token_online = token;
-      rec.appId = appId || rec.appId || "";
-      rec.ecs_token = kv["ecs_token"] || rec.ecs_token || "";
+      var rec = (idx >= 0) ? list[idx] : {
+        uuid: uuid32(), unicomTokenId: uuid32(),
+        tokenIdCookie: rand(32, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"),
+        mobile: ""
+      };
+      rec.token_online = token || rec.token_online || "";
+      rec.ecs_token = ecs || rec.ecs_token || "";
+      rec.appId = kv["appId"] || rec.appId || "";
+      rec.ua = ua || rec.ua || "";
+      rec.cookieRaw = cookie;
+      if (mobile) rec.mobile = mobile;
       rec.updatedAt = Date.now();
       if (idx >= 0) list[idx] = rec; else list.push(rec);
       writeStore(list);
-      log("抓包：已保存登录态（appId=" + (rec.appId || "空") + "，ecs_token " + (rec.ecs_token ? "有" : "无") + "），本地共 " + list.length + " 个账号");
-      notify("中国联通", "登录态已抓取 ✅", "已保存到本地，之后每天自动签到/抽奖");
+      log("  → 已保存：token_online " + (rec.token_online ? "有" : "无") +
+          "，ecs_token " + (rec.ecs_token ? "有" : "无") +
+          "，appId " + (rec.appId || "空") +
+          "，手机号 " + (rec.mobile ? maskMobile(rec.mobile) : "未知") +
+          "，本地共 " + list.length + " 个");
+      notify("中国联通", "登录态已抓取 ✅", "已保存 " + (rec.mobile ? maskMobile(rec.mobile) : "账号") + "，之后每天自动签到/抽奖");
       $done({});
     } catch (e) {
       log("抓包异常：" + e);
