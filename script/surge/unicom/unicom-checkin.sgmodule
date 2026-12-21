@@ -1,7 +1,8 @@
 #!name=中国联通签到抽奖
 #!desc=联通手机营业厅：每日签到 + 月签有礼 + 话费红包查询 + 联通祝福抽奖（需先在 App 里抓一次登录态）
 #!author=移植自 xbwlgzs1/unicom-daily-tasks
-#!category=签到
+#!category=✅签到
+#!arguments=TIMEOUT:180,CRONEXP: 5 9 * * *
 #!icon=https://www.10010.com/favicon.ico
 #!openUrl=https://m.client.10010.com/
 #!date=2026-12-21
@@ -9,7 +10,7 @@
 
 [Script]
 联通-抓取登录态 = type=http-request,pattern=^https:\/\/m\.client\.10010\.com\/,script-path=./unicom.js,requires-body=0,timeout=10
-联通-每日签到抽奖 = type=cron,cronexp=0 9 * * *,wake-system=1,script-path=./unicom.js,timeout=180,argument=draw=true
+联通-每日签到抽奖 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,script-path=./unicom.js,timeout={{{TIMEOUT}}},argument=draw=true
 
 [MITM]
 hostname = %APPEND% m.client.10010.com
