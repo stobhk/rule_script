@@ -1,0 +1,101 @@
+# [备份] 依赖已镜像到本仓库 script/stash/{js,icons}
+# 原始依赖地址：
+#   https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js
+# 115 网盘自动签到 —— Stash 覆写（由 Surge 模块 115-checkin.sgmodule 转换）
+#
+# 对应关系：
+#   Surge [Script] type=cron      → cron.script
+#   Surge [Script] type=generic（面板） → tiles（Stash 无 panel/generic，用首页面板代替）
+#   Surge [Script] type=http-request    → http.script（type: request）
+#   Surge [Panel]                 → tiles 的 title/content/icon/backgroundColor
+#   Surge [MITM] hostname         → http.mitm
+#   Surge #!arguments             → arguments 定义 + 正文用 args 占位符引用
+#   Surge wake-system             → 无对应；Stash 定时任务依赖 Network Extension 处于已连接状态
+#
+# 差异说明：
+#   1. Stash 的面板不能「点一下手动执行」，只能按 interval 自动刷新；
+#      因此这里把 interval 设为 1 小时，脚本自带「今日已签则直接返回」的本地判断，
+#      不会重复请求 115 接口，面板内容会随当日签到结果更新。
+#   2. 脚本 $done 里给的是 Surge 的 icon-color，Stash 用 backgroundColor，
+#      动态配色不会生效（面板底色取下面 tiles 里配置的固定值）。
+
+name: 115 网盘自动签到
+desc: 参数填 UID/CID/SEID 即拼 Cookie（手动优先，未填用抓取的 Cookie）；按 CRONEXP 定时签到，首页面板展示结果
+author: 参考 cdlongbow/115StrmTool 的登录与签到逻辑改写
+homepage: https://github.com/stobhk/rule_script
+icon: https://www.google.com/s2/favicons?domain=115.com&sz=128
+date: 2026-12-18
+
+arguments-version: 1
+arguments:
+  UID:
+    type: input
+    title: UID
+    description: 形如 12345678_A1_1699999999_xxxxxxx；留 none 则用抓取的 Cookie
+    default: none
+  CID:
+    type: input
+    title: CID
+    description: 32 位十六进制串；留 none 则用抓取的 Cookie
+    default: none
+  SEID:
+    type: input
+    title: SEID
+    description: 会话标识，退出登录会失效，失效后重填
+    default: none
+  KID:
+    type: input
+    title: KID（可选）
+    description: 可留 none
+    default: none
+  CRONEXP:
+    type: input
+    title: 定时任务 Cron
+    description: 5 段 cron（分 时 日 月 周），默认 13 9 * * * 即每天 09:13；也可写 6 段（首位为秒）
+    default: 13 9 * * *
+  NOTIFY:
+    type: switch
+    title: 发送系统通知
+    default: true
+  FORCE:
+    type: switch
+    title: 面板忽略「今日已签」记录
+    description: 开启后面板每小时都会重新请求 115 接口，一般保持关闭
+    default: false
+
+script-providers:
+  p115-checkin:
+    url: https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/115-checkin.js
+    interval: 86400
+
+cron:
+  script:
+    - name: p115-checkin
+      cron: '${args.CRONEXP}'
+      timeout: 120
+      engine: jsc
+      argument: 'mode=checkin&notify=${args.NOTIFY}&UID=${args.UID}&CID=${args.CID}&SEID=${args.SEID}&KID=${args.KID}'
+
+tiles:
+  - name: p115-checkin
+    interval: 3600
+    title: '115 网盘签到'
+    content: '等待首次执行'
+    icon: 'checkmark.seal.fill'
+    backgroundColor: '#34C759'
+    argument: 'mode=panel&notify=${args.NOTIFY}&force=${args.FORCE}&UID=${args.UID}&CID=${args.CID}&SEID=${args.SEID}&KID=${args.KID}'
+
+http:
+  mitm:
+    - '115.com'
+    - '*.115.com'
+  script:
+    # 可选：浏览 115 网页 / 客户端时自动抓 Cookie（不用可删除这三行）
+    - name: p115-checkin
+      match: '^https?://(?:webapi|proapi)\.115\.com/'
+      type: request
+      require-body: false
+      timeout: 10
+      engine: jsc
+      argument: 'mode=capture&notify=${args.NOTIFY}'
+category: 签到
