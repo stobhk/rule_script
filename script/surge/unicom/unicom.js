@@ -76,6 +76,36 @@
     } catch (e) { return []; }
   }
 
+  /* 同一手机号（或同一 token）只保留一条，避免重复抓包产生多份账号 */
+  function normalizeStore(list) {
+    var out = [], idx = {};
+    (list || []).forEach(function (acc) {
+      if (!acc) return;
+      var key = acc.mobile || acc.token_online || acc.ecs_token;
+      if (!key) return;
+      if (idx[key] === undefined) { idx[key] = out.length; out.push(acc); return; }
+      var keep = out[idx[key]];
+      var fresher = (acc.updatedAt || 0) > (keep.updatedAt || 0) ? acc : keep;
+      var older = fresher === acc ? keep : acc;
+      for (var k in older) if (!fresher[k]) fresher[k] = older[k];
+      out[idx[key]] = fresher;
+    });
+    return out;
+  }
+
+  /* 把一长串底层报错压成一句，避免通知里塞满 inner error */
+  function brief(e) {
+    var s = String(e === undefined || e === null ? "" : e).replace(/\s+/g, " ");
+    var i = s.indexOf("open connection to");
+    if (i >= 0) {
+      var rest = s.substring(i + 18).trim();
+      return "无法连接 " + rest.split(" ")[0];
+    }
+    i = s.indexOf("using outbound");
+    if (i > 0) s = s.substring(0, i);
+    return s.length > 70 ? s.substring(0, 70) + "…" : s;
+  }
+
   function writeStore(list) {
     try { $persistentStore.write(JSON.stringify(list || []), STORE_KEY); return true; }
     catch (e) { log("写存储失败：" + e); return false; }
@@ -626,8 +656,17 @@
   }
 
   function wocareAll(acc, cb) {
+    if (wocareDown) { cb(null, { draws: 0, err: "联通祝福服务不可用，已跳过" }); return; }
     wocareLogin(acc, function (err, token) {
-      if (err) { log("联通祝福：" + err); cb(null, { draws: 0, err: err }); return; }
+      if (err) {
+        if (isConnectError(err)) {
+          wocareDown = true;
+          log("联通祝福：wocare.unisk.cn 解析/连接失败，本轮后续账号不再尝试抽奖");
+        }
+        log("联通祝福：" + brief(err));
+        cb(null, { draws: 0, err: brief(err) });
+        return;
+      }
       var acts = WOCARE_ACTIVITIES.slice();
       var i = 0, draws = 0;
       (function nextAct() {
@@ -703,14 +742,16 @@
 
       var mobile = kv["c_mobile"] || kv["desmobile"] || "";
       if (!/^\d{11}$/.test(mobile)) mobile = "";
-      var identity = token || ecs;
       var list = readStore();
-      var idx = -1;
+      // 同一手机号 / 同一 token 视为同一账号，先取已有记录再合并字段
+      var existing = null;
       for (var j = 0; j < list.length; j++) {
-        if ((list[j].token_online && list[j].token_online === token) ||
-            (list[j].ecs_token && list[j].ecs_token === ecs)) { idx = j; break; }
+        var x = list[j];
+        if ((mobile && x.mobile === mobile) ||
+            (token && x.token_online === token) ||
+            (ecs && x.ecs_token === ecs)) { existing = x; break; }
       }
-      var rec = (idx >= 0) ? list[idx] : {
+      var rec = existing || {
         uuid: uuid32(), unicomTokenId: uuid32(),
         tokenIdCookie: rand(32, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"),
         mobile: ""
@@ -722,7 +763,14 @@
       rec.cookieRaw = cookie;
       if (mobile) rec.mobile = mobile;
       rec.updatedAt = Date.now();
-      if (idx >= 0) list[idx] = rec; else list.push(rec);
+      list = list.filter(function (it) {
+        return !(it === existing ||
+          (mobile && it.mobile === mobile) ||
+          (token && it.token_online === token) ||
+          (ecs && it.ecs_token === ecs));
+      });
+      list.push(rec);
+      list = normalizeStore(list);
       writeStore(list);
       log("  → 已保存：token_online " + (rec.token_online ? "有" : "无") +
           "，ecs_token " + (rec.ecs_token ? "有" : "无") +
@@ -740,17 +788,48 @@
   /* ================= 主流程 ================= */
   var args = parseArgs(typeof $argument === "undefined" ? "" : $argument);
   var wantDraw = args.DRAW !== "false" && args.DRAW !== false && args.DRAW !== "0";
+  var wocareDown = false;   // 联通祝福（wocare.unisk.cn）不可用时置 true，本轮不再重试
+
+  /* DNS / 连接层失败：说明该域名本身没了或线路不通，继续重试没有意义 */
+  function isConnectError(err) {
+    return /lookup|NXDOMAIN|DNS|resolve|nodename|no such host|open connection|connection refused|timed?\s?out|Remote error|proxy server error/i
+      .test(String(err || ""));
+  }
+
+  /* 抽奖前先探一次域名：解析不了就整轮跳过，不再逐个账号去拿 ticket */
+  function probeWocare(cb) {
+    if (!wantDraw || wocareDown) { cb(); return; }
+    http("GET", "https://wocare.unisk.cn/", { timeout: 8 }, function (err) {
+      if (err) {
+        wocareDown = true;
+        log("联通祝福：wocare.unisk.cn 不可达（" + brief(err) + "），本轮跳过抽奖");
+      } else {
+        log("联通祝福：域名可达，继续尝试抽奖");
+      }
+      cb();
+    });
+  }
 
   function runCheckin() {
-    var list = readStore();
+    var raw = readStore();
+    var list = normalizeStore(raw);
+    if (list.length !== raw.length) {
+      log("本地有 " + raw.length + " 条记录，按手机号去重后剩 " + list.length + " 条");
+      writeStore(list);
+    }
     log("开始执行，本地账号 " + list.length + " 个，抽奖开关 " + (wantDraw ? "开" : "关"));
     if (!list.length) {
       notify("中国联通", "未找到登录态", "请先在 MitM 生效时打开联通 App 任意页面抓一次 Cookie");
       $done({});
       return;
     }
+    probeWocare(function () { runAccounts(list); });
+  }
+
+  function runAccounts(list) {
     var i = 0;
     var report = [];
+    var seen = {};   // 运行期再按手机号/token 去一次重，兼容历史遗留的重复记录
     (function nextAccount() {
       if (i >= list.length) {
         var body = report.join("\n");
@@ -768,11 +847,18 @@
       log("—— 账号" + i + (acc.mobile ? "（" + maskMobile(acc.mobile) + "）" : "") + " ——");
       refreshSession(acc, function (err) {
         if (err) {
-          lines.push("❌ 登录态失效：" + err);
+          lines.push("❌ 登录态失效：" + brief(err));
           report.push("账号" + i + "：" + lines.join("；"));
           setTimeout(nextAccount, 500);
           return;
         }
+        var key = acc.mobile || acc.token_online || acc.ecs_token;
+        if (key && seen[key]) {
+          log("账号" + i + " 与前面的记录重复（" + (acc.mobile ? maskMobile(acc.mobile) : "同一 token") + "），跳过");
+          setTimeout(nextAccount, 200);
+          return;
+        }
+        if (key) seen[key] = true;
         signGetContinuous(acc, function (e1, signed) {
           var afterSign = function () {
             getTelephone(acc, function (e2, amount) {
@@ -784,7 +870,7 @@
                   return;
                 }
                 wocareAll(acc, function (e3, res) {
-                  if (res && res.err) lines.push("抽奖跳过（" + res.err + "）");
+                  if (res && res.err) lines.push("抽奖跳过（" + brief(res.err) + "）");
                   else lines.push("抽奖 " + (res ? res.draws : 0) + " 次");
                   report.push("账号" + i + "：" + lines.join("；"));
                   setTimeout(nextAccount, 800);
