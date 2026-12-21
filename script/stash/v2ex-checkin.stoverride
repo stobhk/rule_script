@@ -1,0 +1,91 @@
+# [备份] 依赖已镜像到本仓库 script/stash/{js,icons}
+# 原始依赖地址：
+#   https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/v2ex/v2ex-checkin.js
+# V2EX 每日签到 —— Stash 覆写（与 Surge 模块 v2ex-checkin.sgmodule 同源）
+#
+#   Surge [Script] type=cron         → cron.script
+#   Surge [Script] type=generic（面板）→ tiles（Stash 无 panel/generic）
+#   Surge [Script] type=http-request  → http.script（type: request）
+#   Surge [Panel]                    → tiles 的 title/content/icon/backgroundColor
+#   Surge [MITM] hostname            → http.mitm
+#   Surge #!arguments                → arguments + args 占位符
+#   Surge wake-system                → 无对应；Stash 定时任务依赖 Network Extension 已连接
+#
+# 参数用 JSON 形式传入（args 占位符带 json 过滤器），Cookie 里的 ; = & 不会被截断。
+# Stash 对命中 mitm 列表的主机自动拒绝 QUIC，抓 Cookie 比 Surge 稳定。
+# 面板不能手动触发，只能按 interval 自动刷新；被 Cloudflare 限流时脚本会进入 3 小时冷却。
+
+name: V2EX 每日签到
+desc: 浏览 v2ex 时自动抓 Cookie（也可手填），按 CRONEXP 定时领取铜币，首页面板展示结果
+author: 参考 jckling/Daily-Bonus 的 checkin/v2ex.py 改写
+homepage: https://github.com/jckling/Daily-Bonus
+icon: https://www.google.com/s2/favicons?domain=v2ex.com&sz=128
+date: 2026-12-18
+
+arguments-version: 1
+arguments:
+  PB3_SESSION:
+    type: input
+    title: PB3_SESSION（可选）
+    description: 浏览器 Cookie 里的 PB3_SESSION；留 none 则用抓取的 Cookie
+    default: none
+  A2:
+    type: input
+    title: A2
+    description: 登录凭证，F12 → Application → Cookies → v2ex.com → A2；留 none 则用抓取的 Cookie
+    default: none
+  COOKIE:
+    type: input
+    title: 整串 Cookie（可选）
+    description: 填了会作为基底；一般不填，交给自动抓取
+    default: none
+  CRONEXP:
+    type: input
+    title: 定时任务 Cron
+    description: 5 段 cron（分 时 日 月 周），默认 22 9 * * * 即每天 09:22；也可写 6 段（首位为秒）
+    default: 22 9 * * *
+  NOTIFY:
+    type: switch
+    title: 发送系统通知
+    default: true
+  BALANCE:
+    type: switch
+    title: 附带查询账户余额
+    description: 关闭后少一次 /balance 请求，降低触发 Cloudflare 风控的概率
+    default: true
+
+script-providers:
+  v2ex-checkin:
+    url: https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/v2ex-checkin.js
+    interval: 86400
+
+cron:
+  script:
+    - name: v2ex-checkin
+      cron: '${args.CRONEXP}'
+      timeout: 120
+      engine: jsc
+      argument: '{"mode":"checkin","notify":${args.NOTIFY|json},"balance":${args.BALANCE|json},"pb3_session":${args.PB3_SESSION|json},"a2":${args.A2|json},"cookie":${args.COOKIE|json}}'
+
+tiles:
+  - name: v2ex-checkin
+    interval: 10800
+    title: 'V2EX 每日签到'
+    content: '等待首次执行'
+    icon: 'checkmark.seal.fill'
+    backgroundColor: '#4A90D9'
+    argument: '{"mode":"panel","notify":${args.NOTIFY|json},"balance":${args.BALANCE|json},"pb3_session":${args.PB3_SESSION|json},"a2":${args.A2|json},"cookie":${args.COOKIE|json}}'
+
+http:
+  mitm:
+    - 'v2ex.com'
+    - '*.v2ex.com'
+  script:
+    - name: v2ex-checkin
+      match: '^https?://[\w.-]*v2ex\.com/'
+      type: request
+      require-body: false
+      timeout: 10
+      engine: jsc
+      argument: 'mode=capture&notify=${args.NOTIFY}'
+category: 签到
