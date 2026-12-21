@@ -1,0 +1,63 @@
+# [备份] 依赖已镜像到本仓库 script/stash/{js,icons}
+# 原始依赖地址：
+#   https://raw.githubusercontent.com/MaYIHEI/paperclip/refs/heads/main/app/wps/wps.cookie.js
+#   https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/wps/wps.js
+# WPS 签到 —— Stash 覆写
+#
+# 脚本来源：MaYIHEI/paperclip 的 wps.js / wps.cookie.js
+# 本版修正（2026-12-19）：
+#   「每日签到」报 ⚠️ json: cannot unmarshal string … 的问题。
+#   原因：wps.js 里 a.uid = String(j.userid) 把用户 ID 转成了字符串，
+#   加密明文 JSON.stringify({user_id: uid, ...}) 中的 user_id 因此带引号，
+#   而 WPS 服务端（Go）要求 user_id 为数字（int64），反序列化直接失败。
+#   修正：JSON.stringify({ user_id: Number(uid), platform: 32 })。
+#   修正版脚本需上传到下列 url 指向的位置（stobhk/rule_script 仓库）后才生效。
+#
+# 使用：
+#   1. 信任 Stash 的 MitM 证书；
+#   2. 打开 WPS App 进任意活动页（任务中心/天天领福利），抓到 wps_sid 会通知；
+#   3. 每天按 CRON_TIME 自动签到；时间可在参数里修改。
+#
+# 注意：Stash 的 cron 依赖 Network Extension 处于已连接状态。
+
+name: WPS签到
+desc: WPS Office 每日签到 + 福利中心任务，Cookie 自动抓取，执行时间可自定义（含 user_id 类型修复）
+author: MaYIHEI（上游脚本）
+homepage: https://github.com/MaYIHEI/paperclip
+icon: https://www.google.com/s2/favicons?domain=wps.cn&sz=128
+date: 2026-12-19
+
+arguments-version: 1
+arguments:
+  CRON_TIME:
+    type: input
+    title: "定时任务 Cron"
+    description: "5 段 Cron 表达式（分 时 日 月 周），默认 24 0 * * *"
+    default: "24 0 * * *"
+    required: true
+
+script-providers:
+  wps-cookie:
+    url: https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/wps.cookie.js
+    interval: 86400
+  wps-checkin:
+    # 修正版：请把本地下载的 wps.js 上传到此路径
+    url: https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/wps.js
+    interval: 86400
+
+http:
+  mitm:
+    - personal-act.wps.cn
+  script:
+    - name: wps-cookie
+      match: '^https:\/\/personal-act\.wps\.cn\/activity-rubik\/activity\/page_info'
+      type: request
+      require-body: false
+      timeout: 10
+
+cron:
+  script:
+    - name: wps-checkin
+      cron: "${args.CRON_TIME}" # 默认 24 0 * * *，可在参数 CRON_TIME 中修改
+      timeout: 120
+category: 签到
