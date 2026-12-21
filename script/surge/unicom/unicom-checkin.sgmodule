@@ -9,8 +9,8 @@
 #!arguments-desc=抽奖开关：默认开启。关闭后只做签到与话费红包查询，不进入联通祝福抽奖。\n\n使用顺序：\n1. 打开 MITM 并信任证书；\n2. 打开联通 App（我的/首页都行），让请求经过一次，收到「登录态已抓取」通知；\n3. 之后每天 09:00 自动执行；也可在 Surge 的脚本列表里手动运行一次。\n\n注意：抓完登录态后如果希望停止解密联通域名，可把 [MITM] 里那行删掉，脚本的定时任务不受影响。
 
 [Script]
-联通-抓取登录态 = type=http-request,pattern=^https:\/\/m\.client\.10010\.com\/,script-path=./unicom.js,requires-body=0,timeout=10
-联通-每日签到抽奖 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,script-path=./unicom.js,timeout={{{TIMEOUT}}},argument=draw=true
+联通-抓取登录态 = type=http-request,pattern=^https:\/\/m\.client\.10010\.com\/,script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/unicom/unicom.js,requires-body=0,timeout=10
+联通-每日签到抽奖 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/unicom/unicom.js,timeout={{{TIMEOUT}}},argument=draw=true
 
 [MITM]
 hostname = %APPEND% m.client.10010.com
