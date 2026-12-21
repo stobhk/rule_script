@@ -1,0 +1,82 @@
+# [备份] 依赖已镜像到本仓库 script/stash/{js,icons}
+# 原始依赖地址：
+#   https://raw.githubusercontent.com/mickeu/surge/main/Scripts/PDDDK/pdddk.js
+# 拼多多打卡（自动获取 CK）（Stash 覆写）
+# 转换自 Surge 模块：https://son.zhiaon.top/m/module-38.sgmodule
+# 作者：TG@ZenMoFiShi（QX 原版）/ mickeu（Surge 移植）
+# 脚本：https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/pdddk.js
+# 说明：脚本内部已把 QX 的 $prefs/$notify/$task 映射到 Surge 原生 API，
+#      Stash 同样提供 $persistentStore/$notification/$httpClient，故可直接运行，未改动代码。
+#      抓 CK（3 条 request 脚本）与定时打卡共用同一份脚本，靠 $request 是否存在区分分支。
+
+name: 拼多多打卡
+desc: 自动捕获拼多多登录凭证（CK），每日定时为「百亿补贴会员」页自动打卡并推送结果。
+author: TG@ZenMoFiShi / mickeu
+category: 签到
+
+arguments-version: 1
+arguments:
+  CRON:
+    type: input
+    title: 打卡时间
+    description: 5 段 Cron 表达式（分 时 日 月 周），默认每天 08:18；如需步进写法请勿含逗号
+    default: "18 8 * * *"
+    required: true
+  NOTIFY:
+    type: switch
+    title: 推送通知
+    description: 关闭后打卡结果完全静默
+    default: true
+  SKIP_DRAW:
+    type: switch
+    title: 抽奖日跳过抽奖
+    description: 开启时抽奖日只通知不抽奖；关闭则自动抽奖一次
+    default: true
+  DRY_RUN:
+    type: switch
+    title: 演练模式
+    description: 开启后只查询状态，不实际提交打卡
+    default: false
+  COOKIE_ENABLED:
+    type: switch
+    title: 自动抓取 CK
+    description: 开启后打开拼多多会自动抓 CK；关闭则三条抓取脚本直接放行
+    default: true
+
+http:
+  mitm:
+    - m.pinduoduo.net
+    - api.pinduoduo.com
+    - mobile.yangkeduo.com
+  script:
+    - name: pdd-checkin
+      match: '^https:\/\/m\.pinduoduo\.net\/'
+      type: request
+      timeout: 10
+      engine: jsc
+      argument: 'cookie_enabled=${args.COOKIE_ENABLED}'
+    - name: pdd-checkin
+      match: '^https:\/\/api\.pinduoduo\.com\/api\/'
+      type: request
+      timeout: 10
+      engine: jsc
+      argument: 'cookie_enabled=${args.COOKIE_ENABLED}'
+    - name: pdd-checkin
+      match: '^https:\/\/mobile\.yangkeduo\.com\/'
+      type: request
+      timeout: 10
+      engine: jsc
+      argument: 'cookie_enabled=${args.COOKIE_ENABLED}'
+
+cron:
+  script:
+    - name: pdd-checkin
+      cron: '${args.CRON}'
+      timeout: 60
+      engine: jsc
+      argument: 'notify=${args.NOTIFY}&skip_draw=${args.SKIP_DRAW}&dry_run=${args.DRY_RUN}'
+
+script-providers:
+  pdd-checkin:
+    url: https://raw.githubusercontent.com/stobhk/rule_script/main/script/stash/js/pdddk.js
+    interval: 86400
