@@ -1,10 +1,10 @@
 /**
  * 115 网盘签到 · Surge Panel 包装脚本
- *
+ * 20261225c
  * 作用：点 Panel 右上角刷新按钮 → 拉取并执行原签到脚本 → 把「手动签到时间 / 结果 / Cookie 有效期」写回 Panel。
  * 面板示例：
  *   115 网盘签到 2026-12-25 14:55:12
- *   今日签到成功 -- Cookie 有效期至 2027-06-23 14:55（推算）
+ *   今日签到成功 -- 2027-06-23 14:55（推算）
  *
  * Cookie 有效期取值顺序：
  *   1) 上游脚本已存「过期时间」→ 直接用；
@@ -140,16 +140,16 @@
     function cookieLine(st, now) {
         if (CONF.expiryKey) {
             var et = Number(origRead(CONF.expiryKey));
-            if (et > 1e12) return "Cookie 有效期至 " + fmt(et, false);
+            if (et > 1e12) return fmt(et, false);
         }
         var at = trackCookie(st, now);
         if (CONF.cookieDays === null) {
-            return at ? "Cookie 永不过期" : "Cookie 未抓取，无法判断有效期";
+            return at ? "永不过期" : "未抓取，无法判断有效期";
         }
-        if (!at) return "Cookie 未抓取（先打开 App 抓一次再刷新）";
+        if (!at) return "未抓取（先打开 App 抓一次再刷新）";
         var exp = at + CONF.cookieDays * 86400000;
-        if (exp <= now) return "Cookie 推算已过期（" + fmt(exp, false) + "），请重新抓取";
-        return "Cookie 有效期至 " + fmt(exp, false) + "（推算）";
+        if (exp <= now) return "已过期（" + fmt(exp, false) + "），请重新抓取";
+        return fmt(exp, false) + "（推算）";
     }
 
     function classify(text) {
@@ -183,7 +183,7 @@
         }[level] || "签到完成";
 
         // 面板只显示一行：结果 -- Cookie 有效期（标题行已含名称与手动签到时间）
-        var lines = [label + " -- " + cookieLine(st, now)];
+        var lines = [label + " - " + cookieLine(st, now)];
 
         st.last = now;
         st.level = level;
