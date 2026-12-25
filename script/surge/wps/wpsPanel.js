@@ -1,6 +1,6 @@
 /**
  * WPS签到 · Surge Panel 包装脚本
- *
+ * 20261225e
  * 作用：点 Panel 右上角刷新按钮 → 拉取并执行原签到脚本 → 把「手动签到时间 / 结果 / Cookie 有效期」写回 Panel。
  * 面板示例：
  *   WPS签到 2026-12-25 14:55:12
@@ -24,8 +24,11 @@
         captureTimeKey: "wps_ck",
         expiryKey: "",
         cookieKeyHints: ["wps_accounts", "wps_sid"],
-        idleMs: 8000,
-        maxMs: 120000
+        // 结果判定标记（正则）：命中 = 签到成功；markOnly 为 true 时只看这个标记，未命中即失败
+        successMark: "每日签到[:：]\\s*(已签到|签到成功)",
+        markOnly: true,
+        idleMs: 70000,
+        maxMs: 110000
     };
 
     var STATE_KEY = "sp_panel_" + CONF.id;
@@ -97,6 +100,22 @@
         };
     } catch (e) {}
 
+    // 有网络活动就续命，避免脚本长时间无输出时被提前收尾
+    ["get", "post"].forEach(function (m) {
+        try {
+            var fn = $httpClient[m].bind($httpClient);
+            $httpClient[m] = function () {
+                var args = Array.prototype.slice.call(arguments);
+                var cb = args[args.length - 1];
+                if (typeof cb === "function") {
+                    args[args.length - 1] = function () { touch(); cb.apply(null, arguments); };
+                }
+                touch();
+                return fn.apply(null, args);
+            };
+        } catch (e) {}
+    });
+
     function pickCookieKey() {
         var i, k, v;
         for (i = 0; i < CONF.cookieKeyHints.length; i++) {
@@ -153,6 +172,12 @@
     }
 
     function classify(text) {
+        if (CONF.successMark) {
+            var ok = false;
+            try { ok = new RegExp(CONF.successMark).test(text); } catch (e) {}
+            if (CONF.markOnly) return ok ? "success" : "fail";
+            if (ok) return "success";
+        }
         if (!text) return "unknown";
         if (FAIL_RE.test(text)) return "fail";
         if (REPEAT_RE.test(text)) return "repeat";
