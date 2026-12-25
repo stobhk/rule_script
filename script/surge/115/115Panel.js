@@ -4,7 +4,6 @@
  * 作用：点 Panel 右上角刷新按钮 → 拉取并执行原签到脚本 → 把「手动签到时间 / 结果 / Cookie 有效期」写回 Panel。
  * 面板示例：
  *   115 网盘签到 2026-12-25 14:55:12
- *   2026-12-25 14:55:12 手动签到
  *   今日签到成功 -- Cookie 有效期至 2027-06-23 14:55（推算）
  *
  * Cookie 有效期取值顺序：
@@ -178,22 +177,13 @@
         var level = err ? "fail" : classify(text);
         var label = {
             success: "今日签到成功",
-            repeat: "重复签到（今日已签到）",
+            repeat: "重复签到",
             fail: "签到失败",
-            unknown: "签到完成（无明确结果）"
-        }[level] || "签到完成（无明确结果）";
+            unknown: "签到完成"
+        }[level] || "签到完成";
 
-        var detail = uniq.map(function (m) { return String(m).replace(/\s+/g, " "); });
-        if (err) detail.unshift(err);
-        detail = detail.filter(function (m) { return m; }).slice(0, 2).map(function (m) {
-            return m.length > 90 ? m.slice(0, 90) + "…" : m;
-        });
-
-        var lines = [
-            fmt(now, true) + " 手动签到",
-            label + " -- " + cookieLine(st, now)
-        ];
-        if (detail.length) lines.push(detail.join("\n"));
+        // 面板只显示一行：结果 -- Cookie 有效期（标题行已含名称与手动签到时间）
+        var lines = [label + " -- " + cookieLine(st, now)];
 
         st.last = now;
         st.level = level;
@@ -224,12 +214,27 @@
     touch();
 
     // 拉取原签到脚本并在当前环境执行（行为与定时任务一致）
-    $httpClient.get({ url: CONF.scriptUrl, timeout: 20, headers: { "Cache-Control": "no-cache" } }, function (err, resp, body) {
-        if (err || !body) return finish("拉取签到脚本失败：" + (err || "返回为空"));
-        try {
-            eval(body);
-        } catch (e) {
-            finish("签到脚本执行异常：" + (e && e.message ? e.message : e));
-        }
-    });
+    // 网络不稳时 raw.githubusercontent.com 常返回 503，这里自动回落到 jsDelivr 镜像
+    function sources() {
+        var list = [CONF.scriptUrl];
+        var m = /^https:\/\/raw\.githubusercontent\.com\/([^\/]+)\/([^\/]+)\/(?:refs\/heads\/)?([^\/]+)\/(.+)$/
+            .exec(String(CONF.scriptUrl).split("?")[0]);
+        if (m) list.push("https://cdn.jsdelivr.net/gh/" + m[1] + "/" + m[2] + "@" + m[3] + "/" + m[4]);
+        return list;
+    }
+
+    function loadScript(i) {
+        var urls = sources();
+        if (i >= urls.length) return finish("拉取签到脚本失败（已尝试 " + urls.length + " 个源）");
+        $httpClient.get({ url: urls[i], timeout: 20, headers: { "Cache-Control": "no-cache" } }, function (err, resp, body) {
+            var code = resp && resp.status ? resp.status : 0;
+            if (err || !body || (code && code !== 200)) return loadScript(i + 1);
+            try {
+                eval(body);
+            } catch (e) {
+                finish("签到脚本执行异常：" + (e && e.message ? e.message : e));
+            }
+        });
+    }
+    loadScript(0);
 })();
