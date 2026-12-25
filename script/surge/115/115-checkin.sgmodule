@@ -43,7 +43,7 @@
 115-checkin = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js, argument=mode=checkin&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
 
 # > 面板签到（被 [Panel] 引用，点面板右上角刷新立即执行；force=true 表示忽略本地「今日已签」记录，先查接口再回报结果）
-115-checkin-panel = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/YOUR_GITHUB_USER/YOUR_REPO/main/scripts/115Panel.js, argument=mode=checkin&force=true&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
+115-checkin-panel = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115Panel.js, argument=mode=checkin&force=true&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
 
 # > 脚本列表里长按手动签到（忽略「今日已签」本地记录，仍会先查接口）
 115-checkin-manual = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js, argument=mode=checkin&notify={{{NOTIFY}}}&force={{{FORCE}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
