@@ -1,10 +1,10 @@
 /**
  * 115 网盘签到 · Surge Panel 包装脚本
- * 20261225c
+ *
  * 作用：点 Panel 右上角刷新按钮 → 拉取并执行原签到脚本 → 把「手动签到时间 / 结果 / Cookie 有效期」写回 Panel。
  * 面板示例：
  *   115 网盘签到 2026-12-25 14:55:12
- *   今日签到成功 -- 2027-06-23 14:55（推算）
+ *   签到成功 - 2027-06-23 14:55（推算）
  *
  * Cookie 有效期取值顺序：
  *   1) 上游脚本已存「过期时间」→ 直接用；
@@ -42,6 +42,7 @@
     var origDone = $done;
     var origRead = $persistentStore.read.bind($persistentStore);
     var origWrite = $persistentStore.write.bind($persistentStore);
+    var origLog = console.log.bind(console);
 
     function pad(n) { return n < 10 ? "0" + n : "" + n; }
     function fmt(ts, sec) {
@@ -88,7 +89,6 @@
 
     // 兜底：部分脚本只在控制台输出结果
     try {
-        var origLog = console.log.bind(console);
         console.log = function () {
             var t = Array.prototype.slice.call(arguments).map(String).join(" ");
             if (/签到|签收|领取|成功|失败|已签/i.test(t)) logs.push(t);
@@ -175,15 +175,29 @@
         });
         var text = uniq.join("\n");
         var level = err ? "fail" : classify(text);
+        if (level !== "success" && level !== "repeat") level = "fail"; // 面板只允许三种结果，判定不明一律按失败
         var label = {
-            success: "今日签到成功",
+            success: "签到成功",
             repeat: "重复签到",
-            fail: "签到失败",
-            unknown: "签到完成"
-        }[level] || "签到完成";
+            fail: "签到失败"
+        }[level];
 
-        // 面板只显示一行：结果 -- Cookie 有效期（标题行已含名称与手动签到时间）
-        var lines = [label + " - " + cookieLine(st, now)];
+        // 面板只显示一行：结果 - Cookie 到期时间（标题行已含名称与手动签到时间）
+        var cookieText = cookieLine(st, now);
+        var lines = [label + " - " + cookieText];
+
+        // 签到成功/失败的具体输出写进 Surge 日志（面板不再展示细节）
+        try {
+            origLog("===== " + CONF.name + " 手动签到 " + fmt(now, true) + " =====");
+            if (err) origLog("[ERROR] " + err);
+            if (uniq.length) {
+                uniq.forEach(function (m) { origLog(m); });
+            } else {
+                origLog("（脚本无输出）");
+            }
+            origLog("结果：" + label + "；到期时间：" + cookieText);
+            origLog("===== " + CONF.name + " 结束 =====");
+        } catch (e) {}
 
         st.last = now;
         st.level = level;
