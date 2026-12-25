@@ -25,7 +25,7 @@
         expiryKey: "",
         cookieKeyHints: ["kugou_h5_accounts"],
         // 结果判定标记（正则）：命中 = 签到成功；markOnly 为 true 时只看这个标记，未命中即失败
-        successMark: "",
+        successMark: "成功\\s*[1-9]\\d*\\s*[,，]\\s*失败\\s*0",
         markOnly: false,
         idleMs: 20000,
         maxMs: 90000
@@ -46,6 +46,10 @@
     var origRead = $persistentStore.read.bind($persistentStore);
     var origWrite = $persistentStore.write.bind($persistentStore);
     var origLog = console.log.bind(console);
+    // 定时器兼容：个别脚本引擎（如 engine=jsc）没有 setTimeout/clearTimeout，缺了就只能靠原脚本 $done 收尾
+    var hasTimer = typeof setTimeout === "function" && typeof clearTimeout === "function";
+    function setTimer(fn, ms) { return hasTimer ? setTimeout(fn, ms) : 0; }
+    function clearTimer(t) { if (hasTimer && t) { try { clearTimeout(t); } catch (e) {} } }
 
     function pad(n) { return n < 10 ? "0" + n : "" + n; }
     function fmt(ts, sec) {
@@ -74,8 +78,8 @@
 
     function touch() {
         if (finished) return;
-        clearTimeout(idleTimer);
-        idleTimer = setTimeout(function () { finish(""); }, CONF.idleMs);
+        clearTimer(idleTimer);
+        idleTimer = setTimer(function () { finish(""); }, CONF.idleMs);
     }
 
     // 劫持通知：保留系统弹窗，同时收集结果文案
@@ -171,10 +175,16 @@
         return fmt(exp, false) + "（推算）";
     }
 
-    function classify(text) {
+    // "成功 1, 失败 0" 这类统计里的「失败 0」不能当成失败，先抹掉零计数
+    function normalize(text) {
+        return String(text || "").replace(/(失败|错误|异常)\s*[:：]?\s*0(?![0-9])/g, "");
+    }
+
+    function classify(raw) {
+        var text = normalize(raw);
         if (CONF.successMark) {
             var ok = false;
-            try { ok = new RegExp(CONF.successMark).test(text); } catch (e) {}
+            try { ok = new RegExp(CONF.successMark).test(raw); } catch (e) {}
             if (CONF.markOnly) return ok ? "success" : "fail";
             if (ok) return "success";
         }
@@ -188,8 +198,8 @@
     function finish(err) {
         if (finished) return;
         finished = true;
-        clearTimeout(idleTimer);
-        clearTimeout(hardTimer);
+        clearTimer(idleTimer);
+        clearTimer(hardTimer);
 
         var now = Date.now();
         var st = loadState();
@@ -249,7 +259,7 @@
 
     // 原脚本调用 $done() 时立即收尾
     $done = function () { finish(""); };
-    hardTimer = setTimeout(function () { finish(""); }, CONF.maxMs);
+    hardTimer = setTimer(function () { finish(""); }, CONF.maxMs);
     touch();
 
     // 拉取原签到脚本并在当前环境执行（行为与定时任务一致）
