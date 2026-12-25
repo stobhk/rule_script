@@ -24,7 +24,7 @@ WPS Cookie = type=http-request,pattern=^https:\/\/personal-act\.wps\.cn\/activit
 WPS签到 = type=cron,cronexp={{{CRONEXP}}},timeout={{{TIMEOUT}}},wake-system=1,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/wps/wps.js
 
 # > WPS面板手动触发签到（包装脚本：执行原签到脚本并把结果渲染到 Panel）
-WPS面板签到 = type=generic,timeout={{{TIMEOUT}}},script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/wps/wpsPanel.js?v=20261225d
+WPS面板签到 = type=generic,timeout={{{TIMEOUT}}},script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/wps/wpsPanel.js?v=20261225e
 
 [Panel]
 # > 策略组页面信息面板（点击右上角刷新按钮即可手动签到）
