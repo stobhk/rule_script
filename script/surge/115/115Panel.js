@@ -1,0 +1,235 @@
+/**
+ * 115 网盘签到 · Surge Panel 包装脚本
+ *
+ * 作用：点 Panel 右上角刷新按钮 → 拉取并执行原签到脚本 → 把「手动签到时间 / 结果 / Cookie 有效期」写回 Panel。
+ * 面板示例：
+ *   115 网盘签到 2026-12-25 14:55:12
+ *   2026-12-25 14:55:12 手动签到
+ *   今日签到成功 -- Cookie 有效期至 2027-06-23 14:55（推算）
+ *
+ * Cookie 有效期取值顺序：
+ *   1) 上游脚本已存「过期时间」→ 直接用；
+ *   2) 上游脚本已存「抓取时间」→ 抓取时间 + cookieDays；
+ *   3) 都没有 → 本脚本记住该 Cookie/登录态首次出现时间，再 + cookieDays（首次刷新当天起算）。
+ *   cookieDays = null 时显示「永不过期」；要改推算天数只改下面的 cookieDays。
+ *
+ * 部署：本文件放在仓库 scripts/ 目录，由同仓库 modules/115-checkin.sgmodule 的 [Script] 引用。
+ */
+
+(function () {
+    var CONF = {
+        id: "115",
+        name: "115 网盘签到",
+        scriptUrl: "https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js",
+        cookieDays: 365,
+        captureTimeKey: "",
+        expiryKey: "",
+        cookieKeyHints: ["p115_cookie"],
+        idleMs: 6000,
+        maxMs: 90000
+    };
+
+    var STATE_KEY = "sp_panel_" + CONF.id;
+    var FAIL_RE = /失败|出错|异常|错误|超时|失效|过期|未登录|未配置|未找到|未抓取|缺少|未获取|无法|请重新|error|failed|invalid/i;
+    var REPEAT_RE = /已签到|已经签到|已签|重复|不能重复|已领取|已经领取|今日已|已完成|已打过|已领/i;
+    var OK_RE = /成功|获得|领取|已得|完成|\bok\b|✅/i;
+
+    var finished = false;
+    var msgs = [];
+    var logs = [];
+    var observed = {};
+    var idleTimer = null;
+    var hardTimer = null;
+    var origDone = $done;
+    var origRead = $persistentStore.read.bind($persistentStore);
+    var origWrite = $persistentStore.write.bind($persistentStore);
+
+    function pad(n) { return n < 10 ? "0" + n : "" + n; }
+    function fmt(ts, sec) {
+        var d = new Date(ts);
+        var s = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " "
+            + pad(d.getHours()) + ":" + pad(d.getMinutes());
+        return sec ? s + ":" + pad(d.getSeconds()) : s;
+    }
+
+    function loadState() {
+        try { return JSON.parse(origRead(STATE_KEY) || "{}") || {}; } catch (e) { return {}; }
+    }
+    function saveState(st) {
+        try { origWrite(JSON.stringify(st), STATE_KEY); } catch (e) {}
+    }
+
+    // 记录原脚本读写过的存储项，用来识别 Cookie / 登录态
+    function remember(key, value) {
+        if (!key || value === undefined || value === null || value === "") return;
+        observed[key] = String(value);
+    }
+    try {
+        $persistentStore.read = function (k) { var v = origRead(k); remember(k, v); return v; };
+        $persistentStore.write = function (v, k) { remember(k, v); return origWrite(v, k); };
+    } catch (e) {}
+
+    function touch() {
+        if (finished) return;
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(function () { finish(""); }, CONF.idleMs);
+    }
+
+    // 劫持通知：保留系统弹窗，同时收集结果文案
+    try {
+        var origNotify = $notification.post.bind($notification);
+        $notification.post = function (title, subtitle, body) {
+            var t = [subtitle, body].filter(Boolean).join("\n") || title || "";
+            t = String(t).trim();
+            if (t) msgs.push(t);
+            touch();
+            try { origNotify(title, subtitle, body); } catch (e) {}
+        };
+    } catch (e) {}
+
+    // 兜底：部分脚本只在控制台输出结果
+    try {
+        var origLog = console.log.bind(console);
+        console.log = function () {
+            var t = Array.prototype.slice.call(arguments).map(String).join(" ");
+            if (/签到|签收|领取|成功|失败|已签/i.test(t)) logs.push(t);
+            touch();
+            origLog.apply(console, arguments);
+        };
+    } catch (e) {}
+
+    function pickCookieKey() {
+        var i, k, v;
+        for (i = 0; i < CONF.cookieKeyHints.length; i++) {
+            k = CONF.cookieKeyHints[i];
+            if (observed[k]) return k;
+            v = origRead(k);
+            if (v && String(v).length >= 6) { observed[k] = String(v); return k; }
+        }
+        var keys = Object.keys(observed);
+        var best = "";
+        for (i = 0; i < keys.length; i++) {
+            k = keys[i];
+            if (k === STATE_KEY) continue;
+            if (!/cookie|token|sid|cred|account|ck$/i.test(k)) continue;
+            if (String(observed[k]).length < 12) continue;
+            if (!best || String(observed[best]).length < String(observed[k]).length) best = k;
+        }
+        return best;
+    }
+    function hashOf(v) {
+        var s = String(v || "");
+        return s.length + "|" + s.slice(0, 16) + "|" + s.slice(-16);
+    }
+
+    // 返回 Cookie/登录态的「起始时间」：优先上游记录的抓取时间，其次首次出现时间
+    function trackCookie(st, now) {
+        if (CONF.captureTimeKey) {
+            var ct = Number(origRead(CONF.captureTimeKey));
+            if (ct > 1e12) return ct;
+        }
+        var key = pickCookieKey();
+        if (!key) return 0;
+        var h = hashOf(observed[key]);
+        if (st.cookieKey === key && st.cookieHash === h && st.cookieFirst) return st.cookieFirst;
+        st.cookieKey = key;
+        st.cookieHash = h;
+        st.cookieFirst = now;
+        return now;
+    }
+
+    function cookieLine(st, now) {
+        if (CONF.expiryKey) {
+            var et = Number(origRead(CONF.expiryKey));
+            if (et > 1e12) return "Cookie 有效期至 " + fmt(et, false);
+        }
+        var at = trackCookie(st, now);
+        if (CONF.cookieDays === null) {
+            return at ? "Cookie 永不过期" : "Cookie 未抓取，无法判断有效期";
+        }
+        if (!at) return "Cookie 未抓取（先打开 App 抓一次再刷新）";
+        var exp = at + CONF.cookieDays * 86400000;
+        if (exp <= now) return "Cookie 推算已过期（" + fmt(exp, false) + "），请重新抓取";
+        return "Cookie 有效期至 " + fmt(exp, false) + "（推算）";
+    }
+
+    function classify(text) {
+        if (!text) return "unknown";
+        if (FAIL_RE.test(text)) return "fail";
+        if (REPEAT_RE.test(text)) return "repeat";
+        if (OK_RE.test(text)) return "success";
+        return "unknown";
+    }
+
+    function finish(err) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(idleTimer);
+        clearTimeout(hardTimer);
+
+        var now = Date.now();
+        var st = loadState();
+        var uniq = [];
+        (msgs.length ? msgs : logs).forEach(function (m) {
+            m = String(m).trim();
+            if (m && uniq.indexOf(m) < 0) uniq.push(m);
+        });
+        var text = uniq.join("\n");
+        var level = err ? "fail" : classify(text);
+        var label = {
+            success: "今日签到成功",
+            repeat: "重复签到（今日已签到）",
+            fail: "签到失败",
+            unknown: "签到完成（无明确结果）"
+        }[level] || "签到完成（无明确结果）";
+
+        var detail = uniq.map(function (m) { return String(m).replace(/\s+/g, " "); });
+        if (err) detail.unshift(err);
+        detail = detail.filter(function (m) { return m; }).slice(0, 2).map(function (m) {
+            return m.length > 90 ? m.slice(0, 90) + "…" : m;
+        });
+
+        var lines = [
+            fmt(now, true) + " 手动签到",
+            label + " -- " + cookieLine(st, now)
+        ];
+        if (detail.length) lines.push(detail.join("\n"));
+
+        st.last = now;
+        st.level = level;
+        saveState(st);
+
+        var style = {
+            success: ["checkmark.seal.fill", "#34C759"],
+            repeat: ["checkmark.circle.fill", "#FF9F0A"],
+            fail: ["xmark.seal.fill", "#FF3B30"],
+            unknown: ["questionmark.circle.fill", "#8E8E93"]
+        }[level] || ["questionmark.circle.fill", "#8E8E93"];
+
+        try {
+            origDone({
+                title: CONF.name + " " + fmt(now, true),
+                content: lines.join("\n"),
+                icon: style[0],
+                "icon-color": style[1]
+            });
+        } catch (e) {
+            try { origDone(); } catch (e2) {}
+        }
+    }
+
+    // 原脚本调用 $done() 时立即收尾
+    $done = function () { finish(""); };
+    hardTimer = setTimeout(function () { finish(""); }, CONF.maxMs);
+    touch();
+
+    // 拉取原签到脚本并在当前环境执行（行为与定时任务一致）
+    $httpClient.get({ url: CONF.scriptUrl, timeout: 20, headers: { "Cache-Control": "no-cache" } }, function (err, resp, body) {
+        if (err || !body) return finish("拉取签到脚本失败：" + (err || "返回为空"));
+        try {
+            eval(body);
+        } catch (e) {
+            finish("签到脚本执行异常：" + (e && e.message ? e.message : e));
+        }
+    });
+})();
