@@ -1,0 +1,26 @@
+#!name=NodeSeek 签到增强版
+#!desc=NodeSeek 论坛每日自动签到，含 Cookie 过期提醒与本地通知。开启抓取开关后访问个人主页即可抓取 Cookie。策略组页有「NodeSeek 签到」信息面板，点右上角刷新即可手动签到一次，面板显示签到结果与 Cookie 有效期。可用 requestNode 指定签到请求走哪个策略组/策略。
+#!author=Roddy-D (Loon 版) / 转 Surge: Yjwj205
+#!homepage=https://github.com/Roddy-D/Loon_plugins
+#!icon=https://raw.githubusercontent.com/Roddy-D/Loon_plugins/refs/heads/main/icon/nscheckin.png
+#!category=签到
+#!arguments=CRON_TIME:1 0 * * *,ENABLE_CAPTURE:true,NS_COOKIE:none,RANDOM_REWARD:false,requestNode:none,autoDismiss:false
+#!arguments-desc=参数说明（按参数顺序）\n\n① [CRON_TIME] 5 段 cron（分 时 日 月 周）；默认 1 0 * * *，即每天 00:01\n② [ENABLE_CAPTURE] 抓取开关：true 开启 / false 关闭；开启后打开 NodeSeek 并登录，触发一次个人主页即自动抓取\n③ [NS_COOKIE] 手动粘贴 Cookie；填 none 则使用自动抓取并保存在本地的那份\n④ [RANDOM_REWARD] 随机奖励模式：true 开启 / false 普通签到\n⑤ [requestNode] 签到请求走的策略：填 Surge 里已有的策略组或策略名（如 自建合集 / 兜底组 / DIRECT），填 none 或留空则跟随规则；签到偶发超时/被 Cloudflare 拦时，可固定到某个节点排查\n⑥ [autoDismiss] 通知自动消失：true 约 10 秒后消失 / false 常驻通知中心（Surge 内置时长，不可调）
+#
+# > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
+# > 第一行：NodeSeek 签到 + 手动签到时间
+# > 第二行：签到成功 / 签到失败 / 重复签到 - Cookie 到期时间（如「2027-12-25 15:45（推算）」/「永不过期」）
+# > ⚠️ 部署：把仓库 scripts/nodeseekPanel.js 上传到你的 GitHub，并把下面所有 YOUR_GITHUB_USER/YOUR_REPO 替换成你的用户名与仓库名
+# > Cookie 有效期：优先用脚本自己存的过期时间（NS_LOON_COOKIE_EXPIRY），拿不到时按「首次记录 + 30 天」推算
+
+[Script]
+NodeSeek-CookieCapture = type=http-request, pattern=^https:\/\/www\.nodeseek\.com\/api\/account\/getInfo\/, script-path=https://raw.githubusercontent.com/Yjwj205/surge-modules/main/checkin/scripts/nscheckin.js?v=20261211, argument="ENABLE_CAPTURE={{{ENABLE_CAPTURE}}}&autoDismiss={{{autoDismiss}}}", requires-body=0, max-size=0, engine=jsc
+NodeSeek-Checkin = type=cron, cronexp="{{{CRON_TIME}}}", script-path=https://raw.githubusercontent.com/Yjwj205/surge-modules/main/checkin/scripts/nscheckin.js?v=20261211, argument="NS_COOKIE={{{NS_COOKIE}}}&RANDOM_REWARD={{{RANDOM_REWARD}}}&requestNode={{{requestNode}}}&autoDismiss={{{autoDismiss}}}", timeout=120, wake-system=1, engine=jsc
+# > 面板签到（被 [Panel] 引用：先跑一遍签到，再把结果写回面板）
+NodeSeek-CheckinManual = type=generic, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/nodeseek/nodeseekPanel.js?v=20261225d, argument="NS_COOKIE={{{NS_COOKIE}}}&RANDOM_REWARD={{{RANDOM_REWARD}}}&requestNode={{{requestNode}}}&autoDismiss={{{autoDismiss}}}", timeout=120, engine=jsc
+
+[Panel]
+NS-Checkin = title="NodeSeek 签到", content="点击右上角刷新按钮，手动签到并显示结果与 Cookie 有效期", icon=checkmark.seal.fill, icon-color=#34D399, script-name=NodeSeek-CheckinManual
+
+[MITM]
+hostname = %APPEND% www.nodeseek.com
