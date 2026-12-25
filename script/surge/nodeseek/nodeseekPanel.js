@@ -46,6 +46,10 @@
     var origRead = $persistentStore.read.bind($persistentStore);
     var origWrite = $persistentStore.write.bind($persistentStore);
     var origLog = console.log.bind(console);
+    // 定时器兼容：个别脚本引擎（如 engine=jsc）没有 setTimeout/clearTimeout，缺了就只能靠原脚本 $done 收尾
+    var hasTimer = typeof setTimeout === "function" && typeof clearTimeout === "function";
+    function setTimer(fn, ms) { return hasTimer ? setTimeout(fn, ms) : 0; }
+    function clearTimer(t) { if (hasTimer && t) { try { clearTimeout(t); } catch (e) {} } }
 
     function pad(n) { return n < 10 ? "0" + n : "" + n; }
     function fmt(ts, sec) {
@@ -74,8 +78,8 @@
 
     function touch() {
         if (finished) return;
-        clearTimeout(idleTimer);
-        idleTimer = setTimeout(function () { finish(""); }, CONF.idleMs);
+        clearTimer(idleTimer);
+        idleTimer = setTimer(function () { finish(""); }, CONF.idleMs);
     }
 
     // 劫持通知：保留系统弹窗，同时收集结果文案
@@ -188,8 +192,8 @@
     function finish(err) {
         if (finished) return;
         finished = true;
-        clearTimeout(idleTimer);
-        clearTimeout(hardTimer);
+        clearTimer(idleTimer);
+        clearTimer(hardTimer);
 
         var now = Date.now();
         var st = loadState();
@@ -249,7 +253,7 @@
 
     // 原脚本调用 $done() 时立即收尾
     $done = function () { finish(""); };
-    hardTimer = setTimeout(function () { finish(""); }, CONF.maxMs);
+    hardTimer = setTimer(function () { finish(""); }, CONF.maxMs);
     touch();
 
     // 拉取原签到脚本并在当前环境执行（行为与定时任务一致）
