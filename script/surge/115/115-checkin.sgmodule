@@ -11,7 +11,7 @@
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：115 网盘签到 + 手动签到时间
-# > 第二行：今日签到成功 / 签到失败 / 重复签到 -- Cookie 有效期（过期时间；永不过期的显示「永不过期」）
+# > 第二行：今日签到成功 / 签到失败 / 重复签到 -- Cookie 到期时间（如「2027-12-25 15:45（推算）」/「永不过期」）
 # > ⚠️ 部署：把仓库 scripts/115Panel.js 上传到你的 GitHub，并把下面所有 YOUR_GITHUB_USER/YOUR_REPO 替换成你的用户名与仓库名
 # > Cookie 有效期：115 未返回过期时间，按「Cookie 首次记录时间 + 365 天」推算，要改天数改 115Panel.js 里的 cookieDays
 #
@@ -43,7 +43,7 @@
 115-checkin = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js, argument=mode=checkin&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
 
 # > 面板签到（被 [Panel] 引用，点面板右上角刷新立即执行；force=true 表示忽略本地「今日已签」记录，先查接口再回报结果）
-115-checkin-panel = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115Panel.js?v=20261225, argument=mode=checkin&force=true&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
+115-checkin-panel = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115Panel.js?v=20261225b, argument=mode=checkin&force=true&notify={{{NOTIFY}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
 
 # > 脚本列表里长按手动签到（忽略「今日已签」本地记录，仍会先查接口）
 115-checkin-manual = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/115/115-checkin.js, argument=mode=checkin&notify={{{NOTIFY}}}&force={{{FORCE}}}&UID={{{UID}}}&CID={{{CID}}}&SEID={{{SEID}}}&KID={{{KID}}}
