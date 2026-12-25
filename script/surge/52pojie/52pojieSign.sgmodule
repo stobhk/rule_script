@@ -1,12 +1,12 @@
 #!name=吾爱破解签到
-#!desc=吾爱破解签到，可在BoxJS中做更详细的设置；策略组面板点右上角刷新可手动签到，并显示结果与 Cookie 有效期
+#!desc=吾爱破解签到，默认每天 09:08 定时执行，可在BoxJS中做更详细的设置；策略组面板点右上角刷新可手动签到，并显示结果与 Cookie 有效期
 #!date=2026-01-25
 #!category=🐹 BOBO Task
 #!author=桂林仔Yuheng0101[https://github.com/Yuheng0101/X]
 #!icon=https://raw.githubusercontent.com/BOBOLAOSHIV587/Rules/main/Icons/miniColor/Image/Color/52pj.png
 #!openUrl=https://www.52pojie.cn/
-#!arguments=禁用MITM:hostname
-#!arguments-desc=禁用MITM：禁用MITM主机名，默认 hostname 表示启用，输入 # 表示禁用。\n\n获取Cookie说明：手动登录 https://www.52pojie.cn/home.php 如通知成功获取cookie, 则可以使用此签到脚本。\n\n此脚本获取Cookie会多次触发，导致Surge崩溃设备发热。获取一次Cookie后关闭MITM即可。
+#!arguments=禁用MITM:hostname,CRONEXP:8 9 * * *
+#!arguments-desc=CRONEXP：定时签到时间（cron 表达式，默认 8 9 * * *，即每天 09:08）\n\n禁用MITM：禁用MITM主机名，默认 hostname 表示启用，输入 # 表示禁用。\n\n获取Cookie说明：手动登录 https://www.52pojie.cn/home.php 如通知成功获取cookie, 则可以使用此签到脚本。\n\n此脚本获取Cookie会多次触发，导致Surge崩溃设备发热。获取一次Cookie后关闭MITM即可。
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：吾爱破解签到 + 手动签到时间
@@ -17,7 +17,7 @@
 [Script]
 吾爱破解获取Cookie = type=http-request,pattern=^https:\/\/www\.52pojie\.cn\/home\.php\?, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/52pojie/52pojie.js?v=20261225d
 
-吾爱破解签到 = type=cron,cronexp=0 9 * * *,wake-system=1,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/52pojie/52pojie.js?v=20261225d,timeout=60
+吾爱破解签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/52pojie/52pojie.js?v=20261225d,timeout=60
 
 # > 面板签到（被 [Panel] 引用：点右上角刷新立即执行一次签到，结果写回面板）
 吾爱破解面板签到 = type=generic,timeout=120,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/52pojie/52pojiePanel.js?v=20261225d
