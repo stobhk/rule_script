@@ -1,100 +1,254 @@
 /**
- * 威锋论坛 Surge Panel 包装脚本
- * 特性：拦截网络响应中的“不能重复签到”字段，秒出“今日已签到”并立即结束刷新动画
+ * 威锋论坛签到 · Surge Panel 包装脚本
+ *
+ * 作用：点 Panel 右上角刷新按钮 → 拉取并执行原签到脚本 → 把「手动签到时间 / 结果 / Cookie 有效期」写回 Panel。
+ * 面板示例：
+ *   威锋论坛签到 2026-12-25 14:55:12
+ *   签到成功 - 2027-06-23 14:55（推算）
+ *
+ * Cookie 有效期取值顺序：
+ *   1) 上游脚本已存「过期时间」→ 直接用；
+ *   2) 上游脚本已存「抓取时间」→ 抓取时间 + cookieDays；
+ *   3) 都没有 → 本脚本记住该 Cookie/登录态首次出现时间，再 + cookieDays（首次刷新当天起算）。
+ *   cookieDays = null 时显示「永不过期」；要改推算天数只改下面的 cookieDays。
+ *
+ * 部署：本文件放在仓库 scripts/ 目录，由同仓库 modules/weifeng-checkin.sgmodule 的 [Script] 引用。
  */
-const SCRIPT_URL = "https://raw.githubusercontent.com/FoKit/Scripts/main/scripts/weifeng.js";
 
-const PANEL_STYLE = {
-  title: "威锋论坛签到",
-  icon: "checkmark.seal.fill",
-  "icon-color": "#FF7AC6"
-};
+(function () {
+    var CONF = {
+        id: "weifeng",
+        name: "威锋论坛签到",
+        scriptUrl: "https://raw.githubusercontent.com/FoKit/Scripts/main/scripts/weifeng.js",
+        cookieDays: null,
+        captureTimeKey: "",
+        expiryKey: "",
+        cookieKeyHints: ["feng_token"],
+        idleMs: 6000,
+        maxMs: 90000
+    };
 
-let logs = [];
-let finished = false;
-const origDone = $done;
+    var STATE_KEY = "sp_panel_" + CONF.id;
+    var FAIL_RE = /失败|出错|异常|错误|超时|失效|过期|未登录|未配置|未找到|未抓取|缺少|未获取|无法|请重新|error|failed|invalid/i;
+    var REPEAT_RE = /已签到|已经签到|已签|重复|不能重复|已领取|已经领取|今日已|已完成|已打过|已领/i;
+    var OK_RE = /成功|获得|领取|已得|完成|\bok\b|✅/i;
 
-// 统一渲染面板并立即终止脚本刷新状态
-function renderPanel(content, isError = false) {
-  if (finished) return;
-  finished = true;
-  clearTimeout(safetyTimer);
+    var finished = false;
+    var msgs = [];
+    var logs = [];
+    var observed = {};
+    var idleTimer = null;
+    var hardTimer = null;
+    var origDone = $done;
+    var origRead = $persistentStore.read.bind($persistentStore);
+    var origWrite = $persistentStore.write.bind($persistentStore);
+    var origLog = console.log.bind(console);
 
-  const now = new Date();
-  const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    function pad(n) { return n < 10 ? "0" + n : "" + n; }
+    function fmt(ts, sec) {
+        var d = new Date(ts);
+        var s = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " "
+            + pad(d.getHours()) + ":" + pad(d.getMinutes());
+        return sec ? s + ":" + pad(d.getSeconds()) : s;
+    }
 
-  origDone({
-    title: `${PANEL_STYLE.title} (${timeStr})`,
-    content: content || "今日已签到",
-    icon: isError ? "xmark.seal.fill" : PANEL_STYLE.icon,
-    "icon-color": isError ? "#FF3B30" : PANEL_STYLE["icon-color"]
-  });
-}
+    function loadState() {
+        try { return JSON.parse(origRead(STATE_KEY) || "{}") || {}; } catch (e) { return {}; }
+    }
+    function saveState(st) {
+        try { origWrite(JSON.stringify(st), STATE_KEY); } catch (e) {}
+    }
 
-// 10秒兜底保护，防止网络异常时卡死
-const safetyTimer = setTimeout(() => {
-  renderPanel(logs.join("\n") || "今日已签到", false);
-}, 10000);
+    // 记录原脚本读写过的存储项，用来识别 Cookie / 登录态
+    function remember(key, value) {
+        if (!key || value === undefined || value === null || value === "") return;
+        observed[key] = String(value);
+    }
+    try {
+        $persistentStore.read = function (k) { var v = origRead(k); remember(k, v); return v; };
+        $persistentStore.write = function (v, k) { remember(k, v); return origWrite(v, k); };
+    } catch (e) {}
 
-// 1. 劫持通知接口，收集正常签到成功文案
-const origNotify = $notification.post.bind($notification);
-$notification.post = function (title, subtitle, body, opts) {
-  const parts = [subtitle, body].filter(Boolean);
-  const msg = parts.length > 0 ? parts.join("\n") : title;
-  if (/不能重复签到|已签到/.test(msg)) {
-    logs.push("今日已签到");
-  } else if (msg) {
-    logs.push(msg);
-  }
-  origNotify(title, subtitle, body, opts);
-};
+    function touch() {
+        if (finished) return;
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(function () { finish(""); }, CONF.idleMs);
+    }
 
-// 2. 劫持 console.log，防止部分脚本仅在控制台打印结果
-const origLog = console.log.bind(console);
-console.log = function (...args) {
-  const text = args.map(String).join(" ");
-  if (/不能重复签到/.test(text)) {
-    renderPanel("今日已签到", false);
-  }
-  origLog(...args);
-};
+    // 劫持通知：保留系统弹窗，同时收集结果文案
+    try {
+        var origNotify = $notification.post.bind($notification);
+        $notification.post = function (title, subtitle, body) {
+            var t = [subtitle, body].filter(Boolean).join("\n") || title || "";
+            t = String(t).trim();
+            if (t) msgs.push(t);
+            touch();
+            try { origNotify(title, subtitle, body); } catch (e) {}
+        };
+    } catch (e) {}
 
-// 3. 核心：劫持 $httpClient（get / post），直接捕获接口返回的“不能重复签到”
-function wrapHttpClient(method) {
-  const origMethod = $httpClient[method].bind($httpClient);
-  $httpClient[method] = function (options, callback) {
-    return origMethod(options, function (err, resp, data) {
-      // 先执行原脚本回调
-      if (typeof callback === "function") {
+    // 兜底：部分脚本只在控制台输出结果
+    try {
+        console.log = function () {
+            var t = Array.prototype.slice.call(arguments).map(String).join(" ");
+            if (/签到|签收|领取|成功|失败|已签/i.test(t)) logs.push(t);
+            touch();
+            origLog.apply(console, arguments);
+        };
+    } catch (e) {}
+
+    function pickCookieKey() {
+        var i, k, v;
+        for (i = 0; i < CONF.cookieKeyHints.length; i++) {
+            k = CONF.cookieKeyHints[i];
+            if (observed[k]) return k;
+            v = origRead(k);
+            if (v && String(v).length >= 6) { observed[k] = String(v); return k; }
+        }
+        var keys = Object.keys(observed);
+        var best = "";
+        for (i = 0; i < keys.length; i++) {
+            k = keys[i];
+            if (k === STATE_KEY) continue;
+            if (!/cookie|token|sid|cred|account|ck$/i.test(k)) continue;
+            if (String(observed[k]).length < 12) continue;
+            if (!best || String(observed[best]).length < String(observed[k]).length) best = k;
+        }
+        return best;
+    }
+    function hashOf(v) {
+        var s = String(v || "");
+        return s.length + "|" + s.slice(0, 16) + "|" + s.slice(-16);
+    }
+
+    // 返回 Cookie/登录态的「起始时间」：优先上游记录的抓取时间，其次首次出现时间
+    function trackCookie(st, now) {
+        if (CONF.captureTimeKey) {
+            var ct = Number(origRead(CONF.captureTimeKey));
+            if (ct > 1e12) return ct;
+        }
+        var key = pickCookieKey();
+        if (!key) return 0;
+        var h = hashOf(observed[key]);
+        if (st.cookieKey === key && st.cookieHash === h && st.cookieFirst) return st.cookieFirst;
+        st.cookieKey = key;
+        st.cookieHash = h;
+        st.cookieFirst = now;
+        return now;
+    }
+
+    function cookieLine(st, now) {
+        if (CONF.expiryKey) {
+            var et = Number(origRead(CONF.expiryKey));
+            if (et > 1e12) return fmt(et, false);
+        }
+        var at = trackCookie(st, now);
+        if (CONF.cookieDays === null) {
+            return at ? "永不过期" : "未抓取，无法判断有效期";
+        }
+        if (!at) return "未抓取（先打开 App 抓一次再刷新）";
+        var exp = at + CONF.cookieDays * 86400000;
+        if (exp <= now) return "已过期（" + fmt(exp, false) + "），请重新抓取";
+        return fmt(exp, false) + "（推算）";
+    }
+
+    function classify(text) {
+        if (!text) return "unknown";
+        if (FAIL_RE.test(text)) return "fail";
+        if (REPEAT_RE.test(text)) return "repeat";
+        if (OK_RE.test(text)) return "success";
+        return "unknown";
+    }
+
+    function finish(err) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(idleTimer);
+        clearTimeout(hardTimer);
+
+        var now = Date.now();
+        var st = loadState();
+        var uniq = [];
+        (msgs.length ? msgs : logs).forEach(function (m) {
+            m = String(m).trim();
+            if (m && uniq.indexOf(m) < 0) uniq.push(m);
+        });
+        var text = uniq.join("\n");
+        var level = err ? "fail" : classify(text);
+        if (level !== "success" && level !== "repeat") level = "fail"; // 面板只允许三种结果，判定不明一律按失败
+        var label = {
+            success: "签到成功",
+            repeat: "重复签到",
+            fail: "签到失败"
+        }[level];
+
+        // 面板只显示一行：结果 - Cookie 到期时间（标题行已含名称与手动签到时间）
+        var cookieText = cookieLine(st, now);
+        var lines = [label + " - " + cookieText];
+
+        // 签到成功/失败的具体输出写进 Surge 日志（面板不再展示细节）
         try {
-          callback(err, resp, data);
+            origLog("===== " + CONF.name + " 手动签到 " + fmt(now, true) + " =====");
+            if (err) origLog("[ERROR] " + err);
+            if (uniq.length) {
+                uniq.forEach(function (m) { origLog(m); });
+            } else {
+                origLog("（脚本无输出）");
+            }
+            origLog("结果：" + label + "；到期时间：" + cookieText);
+            origLog("===== " + CONF.name + " 结束 =====");
         } catch (e) {}
-      }
-      // 检测到接口返回“不能重复签到”，无论原脚本是否调用 $done()，直接结束面板刷新
-      if (data && String(data).includes("不能重复签到")) {
-        setTimeout(() => renderPanel("今日已签到", false), 50);
-      }
-    });
-  };
-}
-wrapHttpClient("get");
-wrapHttpClient("post");
 
-// 4. 劫持原脚本的 $done
-$done = function () {
-  const finalMsg = logs.join("\n\n");
-  renderPanel(finalMsg || "今日已签到", false);
-};
+        st.last = now;
+        st.level = level;
+        saveState(st);
 
-// 5. 拉取并执行原签到脚本（使用原始 get 避免被自身包装逻辑干扰）
-const rawGet = $httpClient.get.bind($httpClient);
-rawGet(SCRIPT_URL, function (err, resp, data) {
-  if (err || !data) {
-    return renderPanel(`拉取原脚本失败：${err || "返回为空"}`, true);
-  }
-  try {
-    eval(data);
-  } catch (e) {
-    renderPanel(`脚本执行异常：${e.message || e}`, true);
-  }
-});
+        var style = {
+            success: ["checkmark.seal.fill", "#34C759"],
+            repeat: ["checkmark.circle.fill", "#FF9F0A"],
+            fail: ["xmark.seal.fill", "#FF3B30"],
+            unknown: ["questionmark.circle.fill", "#8E8E93"]
+        }[level] || ["questionmark.circle.fill", "#8E8E93"];
+
+        try {
+            origDone({
+                title: CONF.name + " " + fmt(now, true),
+                content: lines.join("\n"),
+                icon: style[0],
+                "icon-color": style[1]
+            });
+        } catch (e) {
+            try { origDone(); } catch (e2) {}
+        }
+    }
+
+    // 原脚本调用 $done() 时立即收尾
+    $done = function () { finish(""); };
+    hardTimer = setTimeout(function () { finish(""); }, CONF.maxMs);
+    touch();
+
+    // 拉取原签到脚本并在当前环境执行（行为与定时任务一致）
+    // 网络不稳时 raw.githubusercontent.com 常返回 503，这里自动回落到 jsDelivr 镜像
+    function sources() {
+        var list = [CONF.scriptUrl];
+        var m = /^https:\/\/raw\.githubusercontent\.com\/([^\/]+)\/([^\/]+)\/(?:refs\/heads\/)?([^\/]+)\/(.+)$/
+            .exec(String(CONF.scriptUrl).split("?")[0]);
+        if (m) list.push("https://cdn.jsdelivr.net/gh/" + m[1] + "/" + m[2] + "@" + m[3] + "/" + m[4]);
+        return list;
+    }
+
+    function loadScript(i) {
+        var urls = sources();
+        if (i >= urls.length) return finish("拉取签到脚本失败（已尝试 " + urls.length + " 个源）");
+        $httpClient.get({ url: urls[i], timeout: 20, headers: { "Cache-Control": "no-cache" } }, function (err, resp, body) {
+            var code = resp && resp.status ? resp.status : 0;
+            if (err || !body || (code && code !== 200)) return loadScript(i + 1);
+            try {
+                eval(body);
+            } catch (e) {
+                finish("签到脚本执行异常：" + (e && e.message ? e.message : e));
+            }
+        });
+    }
+    loadScript(0);
+})();
