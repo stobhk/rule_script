@@ -1,8 +1,8 @@
 #!name=威锋论坛签到
 #!desc=威锋论坛自动签到；策略组面板点右上角刷新可手动签到，并显示签到结果与 Cookie 有效期
 #!category=✅签到
-#!arguments=TIMEOUT:120,CRONEXP:2 0 * * *,SHOW_PANEL:1
-#!arguments-desc=SHOW_PANEL：面板显示开关。默认 1 显示面板；想隐藏时把本参数填成 # （# 会把整行 Panel 注释掉）；填 1/true/0/留空均视为显示
+#!arguments=TIMEOUT:120,CRONEXP:2 0 * * *,SHOW_PANEL:
+#!arguments-desc=SHOW_PANEL：留空 显示面板（默认）；填 # 不显示面板（# 会把该行 Panel 注释掉）
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：威锋论坛签到 + 手动签到时间

@@ -1,8 +1,8 @@
 #!name=WPS签到
 #!desc=WPS Office 每日签到 + 福利中心多项任务；策略组面板点右上角刷新可手动签到，并显示签到结果与 Cookie 有效期
 #!category=✅签到
-#!arguments=TIMEOUT:120,CRONEXP:24 0 * * *,SHOW_PANEL:1
-#!arguments-desc=SHOW_PANEL：面板显示开关。默认 1 显示面板；想隐藏时把本参数填成 # （# 会把整行 Panel 注释掉）；填 1/true/0/留空均视为显示
+#!arguments=TIMEOUT:120,CRONEXP:24 0 * * *,SHOW_PANEL:
+#!arguments-desc=SHOW_PANEL：留空 显示面板（默认）；填 # 不显示面板（# 会把该行 Panel 注释掉）
 #!icon=https://githubusercontent.com
 # > 😀 WPS Office 每日签到 + 福利中心多项任务
 # > 🤫 脚本包含功能：每日签到，打卡领会员，天天抽奖，会员试用申请，限量爆款领取，小程序打卡

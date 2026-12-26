@@ -6,8 +6,8 @@
 #!icon=https://www.google.com/s2/favicons?domain=v2ex.com&sz=128
 #!date=2026-12-25
 #!system=ios
-#!arguments=PB3_SESSION:none,A2:none,COOKIE:none,CRONEXP:22 9 * * *,TIMEOUT:120,NOTIFY:true,BALANCE:true,SHOW_PANEL:1
-#!arguments-desc=SHOW_PANEL：面板显示开关。默认 1 显示面板；想隐藏时把本参数填成 # （# 会把整行 Panel 注释掉）；填 1/true/0/留空均视为显示\n\nCookie 可不填（首次登录 v2ex 抓到后自动保存）；也可手填 PB3_SESSION/A2 或整串 COOKIE；CRONEXP 为 5 段 cron，默认每天 07:30；BALANCE 控制是否附带查询账户余额
+#!arguments=PB3_SESSION:none,A2:none,COOKIE:none,CRONEXP:22 9 * * *,TIMEOUT:120,NOTIFY:true,BALANCE:true,SHOW_PANEL:
+#!arguments-desc=SHOW_PANEL：留空 显示面板（默认）；填 # 不显示面板（# 会把该行 Panel 注释掉）\n\nCookie 可不填（首次登录 v2ex 抓到后自动保存）；也可手填 PB3_SESSION/A2 或整串 COOKIE；CRONEXP 为 5 段 cron，默认每天 07:30；BALANCE 控制是否附带查询账户余额
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：V2EX 每日签到 + 手动签到时间
