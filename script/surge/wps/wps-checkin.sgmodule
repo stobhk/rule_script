@@ -1,7 +1,8 @@
 #!name=WPS签到
 #!desc=WPS Office 每日签到 + 福利中心多项任务；策略组面板点右上角刷新可手动签到，并显示签到结果与 Cookie 有效期
 #!category=✅签到
-#!arguments=TIMEOUT:120,CRONEXP:24 0 * * *
+#!arguments=TIMEOUT:120,CRONEXP:24 0 * * *,SHOW_PANEL:1
+#!arguments-desc=SHOW_PANEL：面板显示开关。默认 1 显示面板；想隐藏时把本参数填成 # （# 会把整行 Panel 注释掉）；填 1/true/0/留空均视为显示
 #!icon=https://githubusercontent.com
 # > 😀 WPS Office 每日签到 + 福利中心多项任务
 # > 🤫 脚本包含功能：每日签到，打卡领会员，天天抽奖，会员试用申请，限量爆款领取，小程序打卡
@@ -28,7 +29,7 @@ WPS面板签到 = type=generic,timeout={{{TIMEOUT}}},script-path=https://raw.git
 
 [Panel]
 # > 策略组页面信息面板（点击右上角刷新按钮即可手动签到）
-WPS签到面板 = title="WPS签到", content="点击右上角刷新按钮，手动签到并显示结果与 Cookie 有效期", icon=checkmark.seal.fill, icon-color=#FF7AC6, script-name=WPS面板签到
+{{{SHOW_PANEL}}}WPS签到面板 = title="WPS签到", content="点击右上角刷新按钮，手动签到并显示结果与 Cookie 有效期", icon=checkmark.seal.fill, icon-color=#FF7AC6, script-name=WPS面板签到
 
 [MITM]
 hostname = %APPEND% personal-act.wps.cn

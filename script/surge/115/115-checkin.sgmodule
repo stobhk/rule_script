@@ -6,8 +6,8 @@
 #!icon=https://www.google.com/s2/favicons?domain=115.com&sz=128
 #!date=2026-12-25
 #!system=ios
-#!arguments=UID:none,CID:none,SEID:none,KID:none,CRONEXP:13 9 * * *,TIMEOUT:120,NOTIFY:true,FORCE:false
-#!arguments-desc=UID/CID/SEID 填浏览器 Cookie 同名值（保持 none 则用抓取的 Cookie）；KID 可留 none；CRONEXP 为 5 段 cron
+#!arguments=UID:none,CID:none,SEID:none,KID:none,CRONEXP:13 9 * * *,TIMEOUT:120,NOTIFY:true,FORCE:false,SHOW_PANEL:1
+#!arguments-desc=SHOW_PANEL：面板显示开关。默认 1 显示面板；想隐藏时把本参数填成 # （# 会把整行 Panel 注释掉）；填 1/true/0/留空均视为显示\n\nUID/CID/SEID 填浏览器 Cookie 同名值（保持 none 则用抓取的 Cookie）；KID 可留 none；CRONEXP 为 5 段 cron
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：115 网盘签到 + 手动签到时间
@@ -53,7 +53,7 @@
 
 [Panel]
 # > 策略组页面信息面板（点右上角刷新按钮 = 手动签到）
-115-checkin-panel = title="115 网盘签到", content="点击右上角刷新按钮，手动签到并显示结果与 Cookie 有效期", icon=checkmark.seal.fill, icon-color=#34C759, script-name=115-checkin-panel
+{{{SHOW_PANEL}}}115-checkin-panel = title="115 网盘签到", content="点击右上角刷新按钮，手动签到并显示结果与 Cookie 有效期", icon=checkmark.seal.fill, icon-color=#34C759, script-name=115-checkin-panel
 
 [MITM]
 hostname = %APPEND% 115.com, webapi.115.com, proapi.115.com

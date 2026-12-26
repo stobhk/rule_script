@@ -4,8 +4,8 @@
 #!homepage=https://github.com/sanqi37777/Surge-Modules
 #!raw-url=https://raw.githubusercontent.com/sanqi37777/Surge-Modules/main/Surge/sfexpress.sgmodule
 #!category=签到
-#!arguments=sign_time:"5 5 * * *",merge:false
-#!arguments-desc=sign_time：每日签到时间，Cron 表达式（分 时 日 月 周），默认每天 05:05，按五分钟错峰排在凌晨队列里，一般不用改。merge：通知方式，false=本模块独立弹通知（默认）；true=静默并入签到汇总（没装汇总模块时不要改 true，否则签到成功也没通知）。凭证抓取已内置在本模块：打开对应 App/小程序触发抓取即可，不用另装抓取模块；凭证失效时再打开一次 App 即可刷新。
+#!arguments=sign_time:"5 5 * * *",merge:false,SHOW_PANEL:1
+#!arguments-desc=SHOW_PANEL：面板显示开关。默认 1 显示面板；想隐藏时把本参数填成 # （# 会把整行 Panel 注释掉）；填 1/true/0/留空均视为显示\n\nsign_time：每日签到时间，Cron 表达式（分 时 日 月 周），默认每天 05:05，按五分钟错峰排在凌晨队列里，一般不用改。merge：通知方式，false=本模块独立弹通知（默认）；true=静默并入签到汇总（没装汇总模块时不要改 true，否则签到成功也没通知）。凭证抓取已内置在本模块：打开对应 App/小程序触发抓取即可，不用另装抓取模块；凭证失效时再打开一次 App 即可刷新。
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：顺丰速运签到 + 手动签到时间
@@ -21,7 +21,7 @@
 
 [Panel]
 # > 策略组页面信息面板（点右上角刷新按钮 = 手动签到）
-顺丰速运签到面板 = title="顺丰速运签到", content="点击右上角刷新按钮，手动签到并显示结果与 Cookie 有效期", icon=checkmark.seal.fill, icon-color=#FF9500, script-name=顺丰速运面板签到
+{{{SHOW_PANEL}}}顺丰速运签到面板 = title="顺丰速运签到", content="点击右上角刷新按钮，手动签到并显示结果与 Cookie 有效期", icon=checkmark.seal.fill, icon-color=#FF9500, script-name=顺丰速运面板签到
 
 [MITM]
 hostname = %APPEND% ccsp-egmas.sf-express.com
