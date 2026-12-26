@@ -16,7 +16,7 @@
 
 [Script]
 夸克凭证抓取 = type=http-request, pattern=^https:\/\/drive-m\.quark\.cn\/1\/clouddrive\/.*[?&]kps=, script-path=https://raw.githubusercontent.com/sanqi37777/Surge-Modules/main/Scripts/quark_capture.js, timeout=10
-夸克每日签到 = type=cron, cronexp="{{{sign_time}}}", script-path=https://raw.githubusercontent.com/sanqi37777/Surge-Modules/main/Scripts/quark_sign.js, timeout=60, wake-system=true
+夸克每日签到 = type=cron, cronexp="{{{sign_time}}}", script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/quark/quarkCron.js?v=20261226a, timeout=60, wake-system=true
 # > 面板签到（被 [Panel] 引用：点右上角刷新立即执行一次签到，结果写回面板）
 夸克面板签到 = type=generic, timeout=120, script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/quark/quarkPanel.js?v=20261225d
 

@@ -5,8 +5,8 @@
 #!author=Yu9191[https://github.com/Yu9191]
 #!icon=https://raw.githubusercontent.com/BOBOLAOSHIV587/Rules/main/Icons/AppIcons/Image/App/KuGou_CV.png
 #!openUrl=https://activity.kugou.com/getvips/v-4163b2d0/index.html?should_append_gdt_ua=1
-#!arguments=CRONEXP:5 0 * * *
-#!arguments-desc=CRONEXP：定时签到时间（cron 表达式，默认 5 0 * * *，即每天 00:05）
+#!arguments=CRONEXP:5 0 * * *,TIMEOUT:60
+#!arguments-desc=CRONEXP：定时签到时间（cron 表达式，默认 5 0 * * *，即每天 00:05）\n\nTIMEOUT：脚本超时时间（秒），默认 60
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：酷狗概念版签到 + 手动签到时间
@@ -17,7 +17,7 @@
 [Script]
 酷狗概念版抓取Cookie = type=http-request,pattern=^https:\/\/gateway\.kugou\.com\/youth\/v1\/activity\/get_listen_song_task\?.*, script-path=https://raw.githubusercontent.com/BOBOLAOSHIV587/Rules/main/Task/KuGou_CV/JS/JS-1/KuGou_CV.js
 
-酷狗概念版签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,script-path=https://raw.githubusercontent.com/BOBOLAOSHIV587/Rules/main/Task/KuGou_CV/JS/JS-1/KuGou_CV.js,timeout=60
+酷狗概念版签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/kugou/kugouCron.js?v=20261226a,timeout={{{TIMEOUT}}}
 
 # > 面板签到（被 [Panel] 引用：点右上角刷新立即执行一次签到，结果写回面板）
 酷狗概念版面板签到 = type=generic,timeout=120,script-path=https://raw.githubusercontent.com/stobhk/rule_script/refs/heads/main/script/surge/kugou/kugouPanel.js?v=20261225g
