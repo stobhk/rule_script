@@ -2,11 +2,11 @@
 #!desc=联通手机营业厅：每日签到 + 月签有礼 + 话费红包查询 + 联通祝福抽奖（需先在 App 里抓一次登录态）；策略组面板点右上角刷新可手动签到，并显示结果与 Cookie 有效期
 #!author=移植自 xbwlgzs1/unicom-daily-tasks
 #!category=✅签到
-#!arguments=TIMEOUT:180,CRONEXP: 5 9 * * *,SHOW_PANEL:1
 #!icon=https://www.10010.com/favicon.ico
 #!openUrl=https://m.client.10010.com/
 #!date=2026-12-25
 #!system=ios
+#!arguments=TIMEOUT:180,CRONEXP: 5 9 * * *,SHOW_PANEL:1
 #!arguments-desc=SHOW_PANEL：面板开关。默认 1 显示面板；填 # 不显示面板（# 会把该行 Panel 注释掉）\n\n抽奖开关：默认开启。关闭后只做签到与话费红包查询，不进入联通祝福抽奖。\n\n使用顺序：\n1. 打开 MITM 并信任证书；\n2. 打开联通 App（我的/首页都行），让请求经过一次，收到「登录态已抓取」通知；\n3. 之后每天 09:00 自动执行；也可在 Surge 的脚本列表里手动运行一次。\n\n注意：抓完登录态后如果希望停止解密联通域名，可把 [MITM] 里那行删掉，脚本的定时任务不受影响。
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
