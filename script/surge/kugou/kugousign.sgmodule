@@ -5,8 +5,8 @@
 #!author=Yu9191[https://github.com/Yu9191]
 #!icon=https://raw.githubusercontent.com/BOBOLAOSHIV587/Rules/main/Icons/AppIcons/Image/App/KuGou_CV.png
 #!openUrl=https://activity.kugou.com/getvips/v-4163b2d0/index.html?should_append_gdt_ua=1
-#!arguments=CRONEXP:5 0 * * *,TIMEOUT:60,SHOW_PANEL:
-#!arguments-desc=SHOW_PANEL：留空 显示面板（默认）；填 # 不显示面板（# 会把该行 Panel 注释掉）\n\nCRONEXP：定时签到时间（cron 表达式，默认 5 0 * * *，即每天 00:05）\n\nTIMEOUT：脚本超时时间（秒），默认 60
+#!arguments=CRONEXP:5 0 * * *,TIMEOUT:60,SHOW_PANEL:1
+#!arguments-desc=SHOW_PANEL：面板开关。默认 1 显示面板；填 # 不显示面板（# 会把该行 Panel 注释掉）\n\nCRONEXP：定时签到时间（cron 表达式，默认 5 0 * * *，即每天 00:05）\n\nTIMEOUT：脚本超时时间（秒），默认 60
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：酷狗概念版签到 + 手动签到时间

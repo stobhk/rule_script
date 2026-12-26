@@ -5,8 +5,8 @@
 #!category=自动化
 #!version=1.1.0
 #!raw-url=https://raw.githubusercontent.com/sanqi37777/Surge-Modules/main/Surge/quark.sgmodule
-#!arguments=sign_time:"45 4 * * *",SHOW_PANEL:
-#!arguments-desc=SHOW_PANEL：留空 显示面板（默认）；填 # 不显示面板（# 会把该行 Panel 注释掉）\n\nsign_time：签到时间，Cron 分 时 日 月 周，默认每日04:45；修改参数后按自定义时间运行。
+#!arguments=sign_time:"45 4 * * *",SHOW_PANEL:1
+#!arguments-desc=SHOW_PANEL：面板开关。默认 1 显示面板；填 # 不显示面板（# 会把该行 Panel 注释掉）\n\nsign_time：签到时间，Cron 分 时 日 月 周，默认每日04:45；修改参数后按自定义时间运行。
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：夸克网盘签到 + 手动签到时间

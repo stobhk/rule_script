@@ -5,8 +5,8 @@
 #!author=桂林仔Yuheng0101[https://github.com/Yuheng0101/X]
 #!icon=https://raw.githubusercontent.com/BOBOLAOSHIV587/Rules/main/Icons/miniColor/Image/Color/52pj.png
 #!openUrl=https://www.52pojie.cn/
-#!arguments=禁用MITM:hostname,CRONEXP:8 9 * * *,SHOW_PANEL:
-#!arguments-desc=SHOW_PANEL：留空 显示面板（默认）；填 # 不显示面板（# 会把该行 Panel 注释掉）\n\nCRONEXP：定时签到时间（cron 表达式，默认 8 9 * * *，即每天 09:08）\n\n禁用MITM：禁用MITM主机名，默认 hostname 表示启用，输入 # 表示禁用。\n\n获取Cookie说明：手动登录 https://www.52pojie.cn/home.php 如通知成功获取cookie, 则可以使用此签到脚本。\n\n此脚本获取Cookie会多次触发，导致Surge崩溃设备发热。获取一次Cookie后关闭MITM即可。
+#!arguments=禁用MITM:hostname,CRONEXP:8 9 * * *,SHOW_PANEL:1
+#!arguments-desc=SHOW_PANEL：面板开关。默认 1 显示面板；填 # 不显示面板（# 会把该行 Panel 注释掉）\n\nCRONEXP：定时签到时间（cron 表达式，默认 8 9 * * *，即每天 09:08）\n\n禁用MITM：禁用MITM主机名，默认 hostname 表示启用，输入 # 表示禁用。\n\n获取Cookie说明：手动登录 https://www.52pojie.cn/home.php 如通知成功获取cookie, 则可以使用此签到脚本。\n\n此脚本获取Cookie会多次触发，导致Surge崩溃设备发热。获取一次Cookie后关闭MITM即可。
 #
 # > ===== 策略组面板（点右上角刷新按钮 = 手动签到一次）=====
 # > 第一行：吾爱破解签到 + 手动签到时间
