@@ -64,9 +64,14 @@
         if (!key || value === undefined || value === null || value === "") return;
         observed[key] = String(value);
     }
+    // Surge 6.11 起部分宿主对象为只读，改全局会抛 TypeError；先构造可写副本，执行时注入
+    var scopedStore = {
+        read: function (k) { var v = origRead(k); remember(k, v); return v; },
+        write: function (v, k) { remember(k, v); return origWrite(v, k); }
+    };
     try {
-        $persistentStore.read = function (k) { var v = origRead(k); remember(k, v); return v; };
-        $persistentStore.write = function (v, k) { remember(k, v); return origWrite(v, k); };
+        $persistentStore.read = scopedStore.read;
+        $persistentStore.write = scopedStore.write;
     } catch (e) {}
 
     function touch() {
@@ -76,26 +81,42 @@
     }
 
     // 劫持通知：保留系统弹窗，同时收集结果文案
-    try {
-        var origNotify = $notification.post.bind($notification);
-        $notification.post = function (title, subtitle, body) {
+    var origNotify = $notification.post.bind($notification);
+    var scopedNotification = {
+        post: function (title, subtitle, body) {
             var t = [subtitle, body].filter(Boolean).join("\n") || title || "";
             t = String(t).trim();
             if (t) msgs.push(t);
             touch();
             try { origNotify(title, subtitle, body); } catch (e) {}
-        };
-    } catch (e) {}
+        }
+    };
+    try { $notification.post = scopedNotification.post; } catch (e) {}
 
     // 兜底：部分脚本只在控制台输出结果
-    try {
-        console.log = function () {
-            var t = Array.prototype.slice.call(arguments).map(String).join(" ");
-            if (/签到|签收|领取|成功|失败|已签/i.test(t)) logs.push(t);
+    var scopedLog = function () {
+        var t = Array.prototype.slice.call(arguments).map(String).join(" ");
+        if (/签到|签收|领取|成功|失败|已签/i.test(t)) logs.push(t);
+        touch();
+        origLog.apply(console, arguments);
+    };
+    var scopedConsole = { log: scopedLog, error: scopedLog, warn: scopedLog, info: scopedLog, debug: scopedLog };
+    try { console.log = scopedLog; } catch (e) {}
+    var scopedHttp = {};
+    ["get", "post"].forEach(function (m) {
+        var fn = $httpClient[m].bind($httpClient);
+        var wrapped = function () {
+            var args = Array.prototype.slice.call(arguments);
+            var cb = args[args.length - 1];
+            if (typeof cb === "function") {
+                args[args.length - 1] = function () { touch(); cb.apply(null, arguments); };
+            }
             touch();
-            origLog.apply(console, arguments);
+            return fn.apply(null, args);
         };
-    } catch (e) {}
+        scopedHttp[m] = wrapped;
+        try { $httpClient[m] = wrapped; } catch (e) {}
+    });
 
     function pickCookieKey() {
         var i, k, v;
@@ -223,7 +244,8 @@
     }
 
     // 原脚本调用 $done() 时立即收尾
-    $done = function () { finish(""); };
+    function scopedDone() { finish(""); }
+    try { $done = scopedDone; } catch (e) {}  // 只读时由下方 new Function 注入拦截
     hardTimer = setTimeout(function () { finish(""); }, CONF.maxMs);
     touch();
 
@@ -244,7 +266,9 @@
             var code = resp && resp.status ? resp.status : 0;
             if (err || !body || (code && code !== 200)) return loadScript(i + 1);
             try {
-                eval(body);
+                // 以局部变量注入宿主对象：全局只读时也能拦截 $done 并收集通知/日志
+                var runner = new Function("$done", "$notification", "console", "$httpClient", "$persistentStore", body);
+                runner(scopedDone, scopedNotification, scopedConsole, scopedHttp, scopedStore);
             } catch (e) {
                 finish("签到脚本执行异常：" + (e && e.message ? e.message : e));
             }

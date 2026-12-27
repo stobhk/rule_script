@@ -17,10 +17,10 @@
 [Script]
 酷狗概念版抓取Cookie = type=http-request,pattern=^https:\/\/gateway\.kugou\.com\/youth\/v1\/activity\/get_listen_song_task\?.*, script-path=https://cdn.jsdelivr.net/gh/BOBOLAOSHIV587/Rules@main/Task/KuGou_CV/JS/JS-1/KuGou_CV.js
 
-酷狗概念版签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/kugou/kugouCron.js?v=20261226a,timeout={{{TIMEOUT}}}
+酷狗概念版签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/kugou/kugouCron.js?v=20261228a,timeout={{{TIMEOUT}}}
 
 # > 面板签到（被 [Panel] 引用：点右上角刷新立即执行一次签到，结果写回面板）
-酷狗概念版面板签到 = type=generic,timeout=120,script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/kugou/kugouPanel.js?v=20261225g
+酷狗概念版面板签到 = type=generic,timeout=120,script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/kugou/kugouPanel.js?v=20261228a
 
 [Panel]
 # > 策略组页面信息面板（点右上角刷新按钮 = 手动签到）

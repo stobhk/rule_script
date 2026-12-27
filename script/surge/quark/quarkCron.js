@@ -48,22 +48,19 @@
     }
 
     // 原脚本的通知同步写进日志
-    try {
-        $notification.post = function (title, subtitle, body) {
-            var msg = [title, subtitle, body].filter(function (x) { return x; }).join(" | ");
-            lines.push(msg);
-            log("[通知] " + msg);
-            try { origPost(title, subtitle, body); } catch (e) {}
-        };
-    } catch (e) {}
+    function captureNotify(title, subtitle, body) {
+        var msg = [title, subtitle, body].filter(function (x) { return x; }).join(" | ");
+        lines.push(msg);
+        log("[通知] " + msg);
+        try { origPost(title, subtitle, body); } catch (e) {}
+    }
+    var scopedNotification = { post: captureNotify };
+    try { $notification.post = captureNotify; } catch (e) {}
     try {
         if (typeof $notify === "function") {
             var origNotify = $notify;
             $notify = function (title, subtitle, body) {
-                var msg = [title, subtitle, body].filter(function (x) { return x; }).join(" | ");
-                lines.push(msg);
-                log("[通知] " + msg);
-                try { origNotify(title, subtitle, body); } catch (e) {}
+                captureNotify(title, subtitle, body);
             };
         }
     } catch (e) {}
@@ -71,7 +68,13 @@
     log("===== " + CONF.name + " 定时任务开始 " + fmt(Date.now(), true) + " =====");
 
     // 原脚本调用 $done() 时立即收尾
-    try { $done = function () { finish(""); }; } catch (e) {}
+    function scopedDone() { finish(""); }
+    try { $done = scopedDone; } catch (e) {}
+    // 定时脚本只需拦截通知与收尾，console/http/store 直接透传原对象
+    var scopedConsole = console;
+    var scopedHttp = $httpClient;
+    var scopedStore = $persistentStore;
+    var scopedNotify = (typeof $notify === "function") ? $notify : captureNotify;
     if (hasTimer) hardTimer = setTimeout(function () { finish("执行超时"); }, CONF.maxMs);
 
     // 主源走 jsDelivr CDN；CDN 异常或文件未缓存时回退到 GitHub raw
@@ -90,7 +93,9 @@
             var code = resp && resp.status ? resp.status : 0;
             if (err || !body || (code && code !== 200)) return loadScript(i + 1);
             try {
-                eval(body);
+                // 以局部变量注入宿主对象：全局只读时也能拦截 $done 并收集通知/日志
+                var runner = new Function("$done", "$notification", "console", "$httpClient", "$persistentStore", "$notify", body);
+                runner(scopedDone, scopedNotification, scopedConsole, scopedHttp, scopedStore, scopedNotify);
             } catch (e) {
                 finish("签到脚本执行异常：" + (e && e.message ? e.message : e));
             }
