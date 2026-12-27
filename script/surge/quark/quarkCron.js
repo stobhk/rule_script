@@ -6,7 +6,7 @@
 (function () {
     var CONF = {
         name: "夸克网盘签到",
-        scriptUrl: "https://raw.githubusercontent.com/sanqi37777/Surge-Modules/main/Scripts/quark_sign.js",
+        scriptUrl: "https://cdn.jsdelivr.net/gh/sanqi37777/Surge-Modules@main/Scripts/quark_sign.js",
         maxMs: 60000
     };
 
@@ -74,12 +74,12 @@
     try { $done = function () { finish(""); }; } catch (e) {}
     if (hasTimer) hardTimer = setTimeout(function () { finish("执行超时"); }, CONF.maxMs);
 
-    // 网络不稳时 raw.githubusercontent.com 常返回 503，这里自动回落到 jsDelivr 镜像
+    // 主源走 jsDelivr CDN；CDN 异常或文件未缓存时回退到 GitHub raw
     function sources() {
         var list = [CONF.scriptUrl];
-        var m = /^https:\/\/raw\.githubusercontent\.com\/([^\/]+)\/([^\/]+)\/(?:refs\/heads\/)?([^\/]+)\/(.+)$/
+        var m = /^https:\/\/cdn\.jsdelivr\.net\/gh\/([^\/]+)\/([^\/@]+)@([^\/]+)\/(.+)$/
             .exec(String(CONF.scriptUrl).split("?")[0]);
-        if (m) list.push("https://cdn.jsdelivr.net/gh/" + m[1] + "/" + m[2] + "@" + m[3] + "/" + m[4]);
+        if (m) list.push("https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4]);
         return list;
     }
 

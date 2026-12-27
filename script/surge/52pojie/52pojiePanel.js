@@ -19,7 +19,7 @@
     var CONF = {
         id: "52pojie",
         name: "吾爱破解签到",
-        scriptUrl: "https://raw.githubusercontent.com/BOBOLAOSHIV587/Rules/main/Task/52PoJie/JS/52pojie.js",
+        scriptUrl: "https://cdn.jsdelivr.net/gh/BOBOLAOSHIV587/Rules@main/Task/52PoJie/JS/52pojie.js",
         cookieDays: 180,
         captureTimeKey: "",
         expiryKey: "",
@@ -228,12 +228,12 @@
     touch();
 
     // 拉取原签到脚本并在当前环境执行（行为与定时任务一致）
-    // 网络不稳时 raw.githubusercontent.com 常返回 503，这里自动回落到 jsDelivr 镜像
+    // 主源走 jsDelivr CDN；CDN 异常或文件未缓存时回退到 GitHub raw
     function sources() {
         var list = [CONF.scriptUrl];
-        var m = /^https:\/\/raw\.githubusercontent\.com\/([^\/]+)\/([^\/]+)\/(?:refs\/heads\/)?([^\/]+)\/(.+)$/
+        var m = /^https:\/\/cdn\.jsdelivr\.net\/gh\/([^\/]+)\/([^\/@]+)@([^\/]+)\/(.+)$/
             .exec(String(CONF.scriptUrl).split("?")[0]);
-        if (m) list.push("https://cdn.jsdelivr.net/gh/" + m[1] + "/" + m[2] + "@" + m[3] + "/" + m[4]);
+        if (m) list.push("https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4]);
         return list;
     }
 
