@@ -19,7 +19,7 @@
     var CONF = {
         id: "wps",
         name: "WPS签到",
-        scriptUrl: "https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/wps/wps.js",
+        scriptUrl: "https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/wps/wps.js",
         cookieDays: 180,
         captureTimeKey: "wps_ck",
         expiryKey: "",
@@ -261,12 +261,12 @@
     touch();
 
     // 拉取原签到脚本并在当前环境执行（行为与定时任务一致）
-    // 主源走 jsDelivr CDN；CDN 异常或文件未缓存时回退到 GitHub raw
+    // 主源走 GitHub raw；raw 返回 503 或超时时自动回退 jsDelivr 镜像
     function sources() {
         var list = [CONF.scriptUrl];
-        var m = /^https:\/\/cdn\.jsdelivr\.net\/gh\/([^\/]+)\/([^\/@]+)@([^\/]+)\/(.+)$/
+        var m = /^https:\/\/raw\.githubusercontent\.com\/([^\/]+)\/([^\/]+)\/(?:refs\/heads\/)?([^\/]+)\/(.+)$/
             .exec(String(CONF.scriptUrl).split("?")[0]);
-        if (m) list.push("https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4]);
+        if (m) list.push("https://cdn.jsdelivr.net/gh/" + m[1] + "/" + m[2] + "@" + m[3] + "/" + m[4]);
         return list;
     }
 

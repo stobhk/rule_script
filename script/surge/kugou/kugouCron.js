@@ -6,7 +6,7 @@
 (function () {
     var CONF = {
         name: "酷狗概念版签到",
-        scriptUrl: "https://cdn.jsdelivr.net/gh/BOBOLAOSHIV587/Rules@main/Task/KuGou_CV/JS/JS-1/KuGou_CV.js",
+        scriptUrl: "https://raw.githubusercontent.com/BOBOLAOSHIV587/Rules/main/Task/KuGou_CV/JS/JS-1/KuGou_CV.js",
         maxMs: 60000
     };
 
@@ -78,12 +78,12 @@
     var scopedNotify = (typeof $notify === "function") ? $notify : captureNotify;
     if (hasTimer) hardTimer = setTimeout(function () { finish("执行超时"); }, CONF.maxMs);
 
-    // 主源走 jsDelivr CDN；CDN 异常或文件未缓存时回退到 GitHub raw
+    // 主源走 GitHub raw；raw 返回 503 或超时时自动回退 jsDelivr 镜像
     function sources() {
         var list = [CONF.scriptUrl];
-        var m = /^https:\/\/cdn\.jsdelivr\.net\/gh\/([^\/]+)\/([^\/@]+)@([^\/]+)\/(.+)$/
+        var m = /^https:\/\/raw\.githubusercontent\.com\/([^\/]+)\/([^\/]+)\/(?:refs\/heads\/)?([^\/]+)\/(.+)$/
             .exec(String(CONF.scriptUrl).split("?")[0]);
-        if (m) list.push("https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4]);
+        if (m) list.push("https://cdn.jsdelivr.net/gh/" + m[1] + "/" + m[2] + "@" + m[3] + "/" + m[4]);
         return list;
     }
 

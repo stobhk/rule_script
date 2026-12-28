@@ -42,13 +42,13 @@
 
 [Script]
 # > 每日定时签到
-v2ex-checkin = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEOUT}}}, script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/v2ex/v2ex-checkin.js, argument=mode=checkin&notify={{{NOTIFY}}}&balance={{{BALANCE}}}&PB3_SESSION={{{PB3_SESSION}}}&A2={{{A2}}}&COOKIE={{{COOKIE}}}
+v2ex-checkin = type=cron, cronexp={{{CRONEXP}}}, wake-system=1, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/v2ex/v2ex-checkin.js, argument=mode=checkin&notify={{{NOTIFY}}}&balance={{{BALANCE}}}&PB3_SESSION={{{PB3_SESSION}}}&A2={{{A2}}}&COOKIE={{{COOKIE}}}
 
 # > 面板签到（被 [Panel] 引用，点右上角刷新立即执行一次 checkin，结果由面板脚本回写）
-v2ex-checkin-panel = type=generic, timeout={{{TIMEOUT}}}, script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/v2ex/v2exPanel.js?v=20261228a, argument=mode=checkin&notify={{{NOTIFY}}}&balance={{{BALANCE}}}&PB3_SESSION={{{PB3_SESSION}}}&A2={{{A2}}}&COOKIE={{{COOKIE}}}
+v2ex-checkin-panel = type=generic, timeout={{{TIMEOUT}}}, script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/v2ex/v2exPanel.js?v=20261228c, argument=mode=checkin&notify={{{NOTIFY}}}&balance={{{BALANCE}}}&PB3_SESSION={{{PB3_SESSION}}}&A2={{{A2}}}&COOKIE={{{COOKIE}}}
 
 # > 浏览 v2ex 时自动抓 Cookie（登录态以 A2 是否存在为准）
-v2ex-cookie-capture = type=http-request, pattern=^https?:\/\/[\w.-]*v2ex\.com\/, requires-body=false, engine=jsc, timeout=10, script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/v2ex/v2exCapture.js?v=20261228b, argument=mode=capture&notify={{{NOTIFY}}}
+v2ex-cookie-capture = type=http-request, pattern=^https?:\/\/[\w.-]*v2ex\.com\/, requires-body=false, engine=jsc, timeout=10, script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/v2ex/v2exCapture.js?v=20261228c, argument=mode=capture&notify={{{NOTIFY}}}
 
 [Panel]
 # > 策略组页面信息面板（点右上角刷新按钮 = 立即签到）

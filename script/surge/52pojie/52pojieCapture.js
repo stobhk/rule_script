@@ -8,7 +8,7 @@
 (function () {
     var CONF = {
         name: "吾爱破解",
-        scriptUrl: "https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/52pojie/52pojie.js",
+        scriptUrl: "https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/52pojie/52pojie.js",
         keyRe: /cookie|token|ck$|_ck|session|auth|uid|kps|pb3|seid|cred|login/i,
         fallbackMs: 3500
     };
@@ -87,18 +87,32 @@
     // 兜底：脚本卡住时也要放行请求（jsc 引擎无定时器，依赖模块 timeout）
     if (hasTimer) timer = setTimeout(function () { finish({}); }, CONF.fallbackMs);
 
-    $httpClient.get({ url: CONF.scriptUrl, timeout: 8, headers: { "Cache-Control": "no-cache" } }, function (err, resp, body) {
-        var code = resp && resp.status ? resp.status : 0;
-        if (err || !body || (code && code !== 200)) {
-            log("[ERROR] 拉取抓取脚本失败：" + (err || ("HTTP " + code)));
+    // 主源走 GitHub raw；raw 返回 503 或超时时自动回退 jsDelivr 镜像
+    function sources() {
+        var list = [CONF.scriptUrl];
+        var m = /^https:\/\/raw\.githubusercontent\.com\/([^\/]+)\/([^\/]+)\/(?:refs\/heads\/)?([^\/]+)\/(.+)$/
+            .exec(String(CONF.scriptUrl).split("?")[0]);
+        if (m) list.push("https://cdn.jsdelivr.net/gh/" + m[1] + "/" + m[2] + "@" + m[3] + "/" + m[4]);
+        return list;
+    }
+
+    function loadScript(i) {
+        var urls = sources();
+        if (i >= urls.length) {
+            log("[ERROR] 拉取抓取脚本失败（已尝试 " + urls.length + " 个源）");
             return finish({});
         }
-        try {
-            var runner = new Function("$done", "$notification", "console", "$httpClient", "$persistentStore", body);
-            runner(scopedDone, $notification, console, $httpClient, scopedStore);
-        } catch (e) {
-            log("[ERROR] 抓取脚本执行异常：" + (e && e.message ? e.message : e));
-            finish({});
-        }
-    });
+        $httpClient.get({ url: urls[i], timeout: 8, headers: { "Cache-Control": "no-cache" } }, function (err, resp, body) {
+            var code = resp && resp.status ? resp.status : 0;
+            if (err || !body || (code && code !== 200)) return loadScript(i + 1);
+            try {
+                var runner = new Function("$done", "$notification", "console", "$httpClient", "$persistentStore", body);
+                runner(scopedDone, $notification, console, $httpClient, scopedStore);
+            } catch (e) {
+                log("[ERROR] 抓取脚本执行异常：" + (e && e.message ? e.message : e));
+                finish({});
+            }
+        });
+    }
+    loadScript(0);
 })();
