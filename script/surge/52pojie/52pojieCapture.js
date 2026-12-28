@@ -1,0 +1,104 @@
+/**
+ * 吾爱破解 · Cookie 抓取日志包装（Surge）
+ * 20261228b
+ * 作用：执行原抓取脚本，并统一把「已获取 / 重复获取 / 已更新 / 未检测到」写入 Surge 日志。
+ * 原脚本照常运行、原有日志与通知不受影响，这里只在其外层补一条标准记录。
+ * 注意：http-request 类型必须 $done({}) 放行请求，任何异常都会兜底放行。
+ */
+(function () {
+    var CONF = {
+        name: "吾爱破解",
+        scriptUrl: "https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/52pojie/52pojie.js",
+        keyRe: /cookie|token|ck$|_ck|session|auth|uid|kps|pb3|seid|cred|login/i,
+        fallbackMs: 3500
+    };
+
+    var origDone = $done;
+    var origWrite = $persistentStore.write.bind($persistentStore);
+    var origRead = $persistentStore.read.bind($persistentStore);
+    var hasTimer = typeof setTimeout === "function" && typeof clearTimeout === "function";
+    var finished = false;
+    var writes = [];
+    var timer = null;
+
+    function pad(n) { return n < 10 ? "0" + n : "" + n; }
+    function now() {
+        var d = new Date();
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " "
+            + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+    }
+    function log(s) { try { console.log(s); } catch (e) {} }
+    // Cookie/Token 只写前 12 位，避免日志里出现完整凭据
+    function mask(v) {
+        v = String(v == null ? "" : v);
+        if (v.length <= 16) return v ? "（共 " + v.length + " 字符）" : "（空）";
+        return v.slice(0, 12) + "…（共 " + v.length + " 字符）";
+    }
+
+    // 拦截写入：与旧值比较，判断是首次获取、重复获取还是值已更新
+    function scopedWrite(v, k) {
+        try {
+            var key = String(k == null ? "" : k);
+            if (key && CONF.keyRe.test(key)) {
+                var prev = String(origRead(key) || "");
+                var cur = String(v == null ? "" : v);
+                if (cur) {
+                    var state = !prev ? "new" : (prev === cur ? "same" : "changed");
+                    writes.push({ key: key, state: state, preview: mask(cur) });
+                }
+            }
+        } catch (e) {}
+        return origWrite(v, k);
+    }
+
+    function report() {
+        log("===== " + CONF.name + " 获取 Cookie " + now() + " =====");
+        if (!writes.length) {
+            log("未检测到 Cookie/Token 写入（本次请求可能不含登录态）");
+        } else {
+            var seen = {};
+            writes.forEach(function (w) {
+                var sig = w.key + "|" + w.state;
+                if (seen[sig]) return;
+                seen[sig] = 1;
+                var label = { new: "已获取", same: "重复获取", changed: "已更新" }[w.state];
+                log(label + " " + w.key + " = " + w.preview + (w.state === "same" ? "（值未变化）" : ""));
+            });
+        }
+        log("===== " + CONF.name + " 结束 =====");
+    }
+
+    function finish(obj) {
+        if (finished) return;
+        finished = true;
+        if (hasTimer && timer) { try { clearTimeout(timer); } catch (e) {} }
+        report();
+        try { origDone(obj || {}); } catch (e) {}   // http-request 必须放行，否则请求被阻塞
+    }
+    function scopedDone(v) { finish(v); }
+
+    var scopedStore = {
+        read: function (k) { return origRead(k); },
+        write: scopedWrite
+    };
+    try { $persistentStore.write = scopedWrite; } catch (e) {}
+    try { $done = scopedDone; } catch (e) {}
+
+    // 兜底：脚本卡住时也要放行请求（jsc 引擎无定时器，依赖模块 timeout）
+    if (hasTimer) timer = setTimeout(function () { finish({}); }, CONF.fallbackMs);
+
+    $httpClient.get({ url: CONF.scriptUrl, timeout: 8, headers: { "Cache-Control": "no-cache" } }, function (err, resp, body) {
+        var code = resp && resp.status ? resp.status : 0;
+        if (err || !body || (code && code !== 200)) {
+            log("[ERROR] 拉取抓取脚本失败：" + (err || ("HTTP " + code)));
+            return finish({});
+        }
+        try {
+            var runner = new Function("$done", "$notification", "console", "$httpClient", "$persistentStore", body);
+            runner(scopedDone, $notification, console, $httpClient, scopedStore);
+        } catch (e) {
+            log("[ERROR] 抓取脚本执行异常：" + (e && e.message ? e.message : e));
+            finish({});
+        }
+    });
+})();

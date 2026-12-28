@@ -14,7 +14,7 @@
 # > Cookie 有效期：脚本抓 Cookie 时会记 sfexpress_ck（抓取时间），按「抓取时间 + 30 天」推算
 
 [Script]
-顺丰速运 Cookie = type=http-request,pattern=^https:\/\/ccsp-egmas\.sf-express\.com\/cx-app-member\/member\/app\/user\/universalSign,requires-body=true,max-size=0,script-path=https://cdn.jsdelivr.net/gh/sanqi37777/Surge-Modules@main/Scripts/paperclip/sfexpress/sfexpress.js
+顺丰速运 Cookie = type=http-request,pattern=^https:\/\/ccsp-egmas\.sf-express\.com\/cx-app-member\/member\/app\/user\/universalSign,requires-body=true,max-size=0,script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/sfexpress/sfexpressCapture.js?v=20261228b
 顺丰速运签到 = type=cron,cronexp="{{{sign_time}}}",wake-system=true,timeout=120,script-path=https://cdn.jsdelivr.net/gh/sanqi37777/Surge-Modules@main/Scripts/paperclip/sfexpress/sfexpress.js,argument="merge={{{merge}}}"
 # > 面板签到（被 [Panel] 引用；固定 merge=false，保证结果文案能被面板捕获）
 顺丰速运面板签到 = type=generic,timeout=120,script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/sfexpress/sfexpressPanel.js?v=20261228a,argument="merge=false"

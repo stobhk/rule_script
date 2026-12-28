@@ -15,7 +15,7 @@
 # > Cookie 有效期：酷狗未返回过期时间，按「账号 token 首次记录时间 + 30 天」推算，要改天数改 kugouPanel.js 里的 cookieDays
 
 [Script]
-酷狗概念版抓取Cookie = type=http-request,pattern=^https:\/\/gateway\.kugou\.com\/youth\/v1\/activity\/get_listen_song_task\?.*, script-path=https://cdn.jsdelivr.net/gh/BOBOLAOSHIV587/Rules@main/Task/KuGou_CV/JS/JS-1/KuGou_CV.js
+酷狗概念版抓取Cookie = type=http-request,pattern=^https:\/\/gateway\.kugou\.com\/youth\/v1\/activity\/get_listen_song_task\?.*, script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/kugou/kugouCapture.js?v=20261228b
 
 酷狗概念版签到 = type=cron,cronexp={{{CRONEXP}}},wake-system=1,script-path=https://cdn.jsdelivr.net/gh/stobhk/rule_script@main/script/surge/kugou/kugouCron.js?v=20261228a,timeout={{{TIMEOUT}}}
 
