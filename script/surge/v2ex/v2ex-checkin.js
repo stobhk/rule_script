@@ -261,7 +261,9 @@
       "Sec-Fetch-Mode": "navigate",
       "Sec-Fetch-Site": "same-origin",
       "Sec-Fetch-User": "?1",
-      "Upgrade-Insecure-Requests": "1"
+      "Upgrade-Insecure-Requests": "1",
+      // Surge 6.1.1 会复用已被节点切断的连接，导致 Broken pipe (POSIX:32)；强制不复用
+      "Connection": "close"
     };
   }
 

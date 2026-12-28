@@ -116,6 +116,15 @@
         var fn = $httpClient[m].bind($httpClient);
         var wrapped = function () {
             var args = Array.prototype.slice.call(arguments);
+            // Surge 6.1.1 会复用已被节点切断的连接，导致 Broken pipe (POSIX:32)；强制不复用
+            if (args[0] && typeof args[0] === "object") {
+                var opts = {}, k;
+                for (k in args[0]) opts[k] = args[0][k];
+                var hdrs = { Connection: "close" };
+                if (opts.headers) for (k in opts.headers) hdrs[k] = opts.headers[k];
+                opts.headers = hdrs;
+                args[0] = opts;
+            }
             var cb = args[args.length - 1];
             if (typeof cb === "function") {
                 args[args.length - 1] = function () { touch(); cb.apply(null, arguments); };
