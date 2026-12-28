@@ -1,6 +1,6 @@
 #!name=WPS签到
 #!desc=WPS Office 每日签到 + 福利中心多项任务；策略组面板点右上角刷新可手动签到，并显示签到结果与 Cookie 有效期
-#!category=✅签到
+#!category=签到模块
 #!icon=https://githubusercontent.com
 #!arguments=TIMEOUT:120,CRONEXP:24 0 * * *,SHOW_PANEL:1
 #!arguments-desc=SHOW_PANEL：面板开关。默认 1 显示面板；填 # 不显示面板（# 会把该行 Panel 注释掉）

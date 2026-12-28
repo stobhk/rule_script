@@ -1,7 +1,7 @@
 #!name=中国联通签到抽奖
 #!desc=联通手机营业厅：每日签到 + 月签有礼 + 话费红包查询 + 联通祝福抽奖（需先在 App 里抓一次登录态）；策略组面板点右上角刷新可手动签到，并显示结果与 Cookie 有效期
 #!author=移植自 xbwlgzs1/unicom-daily-tasks
-#!category=✅签到
+#!category=签到模块
 #!icon=https://www.10010.com/favicon.ico
 #!openUrl=https://m.client.10010.com/
 #!date=2026-12-25

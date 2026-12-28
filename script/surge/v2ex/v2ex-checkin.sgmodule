@@ -1,6 +1,6 @@
 #!name=V2EX 每日签到
 #!desc=浏览 v2ex 时自动抓 Cookie（也可手填），每日定时领取铜币；面板点右上角刷新可立即手动签到，并显示结果与 Cookie 有效期
-#!category=✅签到
+#!category=签到模块
 #!author=参考 jckling/Daily-Bonus 的 checkin/v2ex.py 改写
 #!homepage=https://github.com/jckling/Daily-Bonus
 #!icon=https://www.google.com/s2/favicons?domain=v2ex.com&sz=128

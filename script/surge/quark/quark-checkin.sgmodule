@@ -2,7 +2,7 @@
 #!desc=抓取夸克网盘 App 的 kps/sign/vcode 凭证存本地, 每天自动签到领空间并通知本次/累计容量。策略组面板点右上角刷新可手动签到，并显示结果与 Cookie 有效期。
 #!author=Muse (移植自 LDP924/auto-checkin)
 #!homepage=https://github.com/sanqi37777/Surge-Modules
-#!category=自动化
+#!category=签到模块
 #!version=1.1.0
 #!raw-url=https://raw.githubusercontent.com/sanqi37777/Surge-Modules/main/Surge/quark.sgmodule
 #!arguments=sign_time:"45 4 * * *",SHOW_PANEL:1

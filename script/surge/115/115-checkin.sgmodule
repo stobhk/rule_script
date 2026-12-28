@@ -1,6 +1,6 @@
 #!name=115 网盘自动签到
 #!desc=参数填 UID/CID/SEID 即拼 Cookie；每日按 CRONEXP 定时自动签到，面板点刷新可立即手动签到并显示结果与 Cookie 有效期
-#!category=✅签到
+#!category=签到模块
 #!author=参考 cdlongbow/115StrmTool 的登录与签到逻辑改写
 #!homepage=https://github.com/stobhk/rule_script
 #!icon=https://www.google.com/s2/favicons?domain=115.com&sz=128

@@ -1,7 +1,7 @@
 #!name=吾爱破解签到
 #!desc=吾爱破解签到，默认每天 09:08 定时执行，可在BoxJS中做更详细的设置；策略组面板点右上角刷新可手动签到，并显示结果与 Cookie 有效期
 #!date=2026-01-25
-#!category=🐹 BOBO Task
+#!category=签到模块
 #!author=桂林仔Yuheng0101[https://github.com/Yuheng0101/X]
 #!icon=https://raw.githubusercontent.com/BOBOLAOSHIV587/Rules/main/Icons/miniColor/Image/Color/52pj.png
 #!openUrl=https://www.52pojie.cn/
