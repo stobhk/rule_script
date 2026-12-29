@@ -2,8 +2,8 @@
 #!desc=吾爱破解签到 · Stash 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
 
 [Script]
-http-request ^https:\/\/www\.52pojie\.cn\/home\.php\? script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/52pojie/52pojieCapture.js, requires-body=false, timeout=10, tag=52pojie-capture
-cron "8 9 * * *" script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/52pojie/52pojieCron.js, timeout=60, tag=52pojie-checkin
+http-request ^https:\/\/www\.52pojie\.cn\/home\.php\? script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/52pojie/52pojieCapture.js?v=20261229a, requires-body=false, timeout=10, tag=52pojie-capture
+cron "8 9 * * *" script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/52pojie/52pojieCron.js?v=20261229a, timeout=60, tag=52pojie-checkin
 
 [MitM]
 hostname = %APPEND% www.52pojie.cn

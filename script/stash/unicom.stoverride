@@ -2,8 +2,8 @@
 #!desc=中国联通签到抽奖 · Stash 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
 
 [Script]
-http-request ^https:\/\/m\.client\.10010\.com\/ script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/unicom/unicomCapture.js, requires-body=false, timeout=10, tag=unicom-capture
-cron "5 9 * * *" script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/unicom/unicomCron.js, timeout=180, argument=draw=true, tag=unicom-checkin
+http-request ^https:\/\/m\.client\.10010\.com\/ script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/unicom/unicomCapture.js?v=20261229a, requires-body=false, timeout=10, tag=unicom-capture
+cron "5 9 * * *" script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/unicom/unicomCron.js?v=20261229a, timeout=180, argument=draw=true, tag=unicom-checkin
 
 [MitM]
 hostname = %APPEND% m.client.10010.com
