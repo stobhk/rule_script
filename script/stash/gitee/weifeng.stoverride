@@ -1,0 +1,5 @@
+#!name=威锋论坛签到（Gitee）
+#!desc=威锋论坛签到 · Gitee 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+cron "2 0 * * *" script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/weifeng/weifengCron.js?v=20261229a, timeout=120, tag=weifeng-checkin

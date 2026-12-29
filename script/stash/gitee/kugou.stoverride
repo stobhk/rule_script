@@ -1,0 +1,9 @@
+#!name=酷狗概念版签到（Gitee）
+#!desc=酷狗概念版签到 · Gitee 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+http-request ^https:\/\/gateway\.kugou\.com\/youth\/v1\/activity\/get_listen_song_task\?.* script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/kugou/kugouCapture.js?v=20261229a, requires-body=false, timeout=10, tag=kugou-capture
+cron "5 0 * * *" script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/kugou/kugouCron.js?v=20261229a, timeout=60, tag=kugou-checkin
+
+[MitM]
+hostname = %APPEND% gateway.kugou.com

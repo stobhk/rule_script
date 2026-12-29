@@ -1,0 +1,9 @@
+#!name=115 网盘自动签到（Gitee）
+#!desc=115 网盘自动签到 · Gitee 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+http-request ^https?:\/\/(?:webapi|proapi)\.115\.com\/ script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/115/115Capture.js?v=20261229a, requires-body=false, timeout=10, argument=mode=capture&notify=true, tag=115-capture
+cron "13 9 * * *" script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/115/115Cron.js?v=20261229a, timeout=120, argument=mode=checkin&notify=true&UID=none&CID=none&SEID=none&KID=none, tag=115-checkin
+
+[MitM]
+hostname = %APPEND% 115.com, webapi.115.com, proapi.115.com

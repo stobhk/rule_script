@@ -1,0 +1,9 @@
+#!name=夸克网盘每日签到（Gitee）
+#!desc=夸克网盘每日签到 · Gitee 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+http-request ^https:\/\/drive-m\.quark\.cn\/1\/clouddrive\/.*[?&]kps= script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/quark/quarkCapture.js?v=20261229a, requires-body=false, timeout=10, tag=quark-capture
+cron "45 4 * * *" script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/quark/quarkCron.js?v=20261229a, timeout=60, tag=quark-checkin
+
+[MitM]
+hostname = %APPEND% drive-m.quark.cn

@@ -1,0 +1,9 @@
+#!name=Paperclip · 顺丰速运签到（Gitee）
+#!desc=Paperclip · 顺丰速运签到 · Gitee 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+http-request ^https:\/\/ccsp-egmas\.sf-express\.com\/cx-app-member\/member\/app\/user\/universalSign script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/sfexpress/sfexpressCapture.js?v=20261229a, requires-body=true, timeout=10, tag=sfexpress-capture
+cron "5 5 * * *" script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/sfexpress/sfexpressCron.js?v=20261229a, timeout=120, argument=merge=false, tag=sfexpress-checkin
+
+[MitM]
+hostname = %APPEND% ccsp-egmas.sf-express.com

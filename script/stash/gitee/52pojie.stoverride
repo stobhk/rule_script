@@ -1,0 +1,9 @@
+#!name=吾爱破解签到（Gitee）
+#!desc=吾爱破解签到 · Gitee 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+http-request ^https:\/\/www\.52pojie\.cn\/home\.php\? script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/52pojie/52pojieCapture.js?v=20261229a, requires-body=false, timeout=10, tag=52pojie-capture
+cron "8 9 * * *" script-path=https://gitee.com/stobhk/rule_script/raw/main/script/surge/52pojie/52pojieCron.js?v=20261229a, timeout=60, tag=52pojie-checkin
+
+[MitM]
+hostname = %APPEND% www.52pojie.cn
