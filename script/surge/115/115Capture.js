@@ -51,10 +51,21 @@
         return origWrite(v, k);
     }
 
+    // 抓取结果同时发通知（Stash/Surge 都需要），日志仍照常写
+    function notify(title, subtitle, body) {
+        try {
+            if (typeof $notification !== "undefined" && $notification && $notification.post) {
+                $notification.post(title, subtitle, body);
+            }
+        } catch (e) {}
+    }
+
     function report() {
         log("===== " + CONF.name + " 获取 Cookie " + now() + " =====");
+        var summary = [];
         if (!writes.length) {
             log("未检测到 Cookie/Token 写入（本次请求可能不含登录态）");
+            summary.push("未获取到（本次请求不含登录态）");
         } else {
             var seen = {};
             writes.forEach(function (w) {
@@ -62,10 +73,13 @@
                 if (seen[sig]) return;
                 seen[sig] = 1;
                 var label = { new: "已获取", same: "重复获取", changed: "已更新" }[w.state];
-                log(label + " " + w.key + " = " + w.preview + (w.state === "same" ? "（值未变化）" : ""));
+                var line = label + " " + w.key + " = " + w.preview + (w.state === "same" ? "（值未变化）" : "");
+                log(line);
+                summary.push(label + " " + w.key);
             });
         }
         log("===== " + CONF.name + " 结束 =====");
+        notify(CONF.name + " 获取 Cookie", summary.join("；"), "");
     }
 
     function finish(obj) {

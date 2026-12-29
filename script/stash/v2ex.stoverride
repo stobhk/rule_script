@@ -1,0 +1,9 @@
+#!name=V2EX 每日签到（Stash）
+#!desc=V2EX 每日签到 · Stash 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+http-request ^https?:\/\/[\w.-]*v2ex\.com\/ script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/v2ex/v2exCapture.js, requires-body=false, timeout=10, argument=mode=capture&notify=true, tag=v2ex-capture
+cron "22 9 * * *" script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/v2ex/v2exCron.js, timeout=120, argument=mode=checkin&notify=true&balance=true&PB3_SESSION=none&A2=none&COOKIE=none, tag=v2ex-checkin
+
+[MitM]
+hostname = %APPEND% v2ex.com, www.v2ex.com, *.v2ex.com

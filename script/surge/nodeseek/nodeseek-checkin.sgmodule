@@ -14,10 +14,10 @@
 # > Cookie 有效期：优先用脚本自己存的过期时间（NS_LOON_COOKIE_EXPIRY），拿不到时按「首次记录 + 30 天」推算
 
 [Script]
-NodeSeek-CookieCapture = type=http-request, pattern=^https:\/\/www\.nodeseek\.com\/api\/account\/getInfo\/, script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/nodeseek/nodeseekCapture.js?v=20261228e, argument="ENABLE_CAPTURE={{{ENABLE_CAPTURE}}}&autoDismiss={{{autoDismiss}}}", requires-body=0, max-size=0, engine=jsc
-NodeSeek-Checkin = type=cron, cronexp="{{{CRON_TIME}}}", script-path=https://raw.githubusercontent.com/Yjwj205/surge-modules/main/checkin/scripts/nscheckin.js?v=20261211, argument="NS_COOKIE={{{NS_COOKIE}}}&RANDOM_REWARD={{{RANDOM_REWARD}}}&requestNode={{{requestNode}}}&autoDismiss={{{autoDismiss}}}", timeout=120, wake-system=1, engine=jsc
+NodeSeek-CookieCapture = type=http-request, pattern=^https:\/\/www\.nodeseek\.com\/api\/account\/getInfo\/, script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/nodeseek/nodeseekCapture.js?v=20261229a, argument="ENABLE_CAPTURE={{{ENABLE_CAPTURE}}}&autoDismiss={{{autoDismiss}}}", requires-body=0, max-size=0, engine=jsc
+NodeSeek-Checkin = type=cron, cronexp="{{{CRON_TIME}}}", script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/nodeseek/nodeseekCron.js?v=20261229a, argument="NS_COOKIE={{{NS_COOKIE}}}&RANDOM_REWARD={{{RANDOM_REWARD}}}&requestNode={{{requestNode}}}&autoDismiss={{{autoDismiss}}}", timeout=120, wake-system=1, engine=jsc
 # > 面板签到（被 [Panel] 引用：先跑一遍签到，再把结果写回面板）
-NodeSeek-CheckinManual = type=generic, script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/nodeseek/nodeseekPanel.js?v=20261228e, argument="NS_COOKIE={{{NS_COOKIE}}}&RANDOM_REWARD={{{RANDOM_REWARD}}}&requestNode={{{requestNode}}}&autoDismiss={{{autoDismiss}}}", timeout=120
+NodeSeek-CheckinManual = type=generic, script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/nodeseek/nodeseekPanel.js?v=20261229a, argument="NS_COOKIE={{{NS_COOKIE}}}&RANDOM_REWARD={{{RANDOM_REWARD}}}&requestNode={{{requestNode}}}&autoDismiss={{{autoDismiss}}}", timeout=120
 
 [Panel]
 {{{SHOW_PANEL}}}NS-Checkin = title="NodeSeek 签到", content="点击右上角刷新按钮，手动签到并显示结果与 Cookie 有效期", icon=checkmark.seal.fill, icon-color=#34D399, script-name=NodeSeek-CheckinManual

@@ -1,0 +1,9 @@
+#!name=WPS签到（Stash）
+#!desc=WPS签到 · Stash 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+http-request ^https:\/\/personal-act\.wps\.cn\/activity-rubik\/activity\/page_info script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/wps/wpsCapture.js, requires-body=false, timeout=10, tag=wps-capture
+cron "24 0 * * *" script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/wps/wpsCron.js, timeout=120, tag=wps-checkin
+
+[MitM]
+hostname = %APPEND% personal-act.wps.cn

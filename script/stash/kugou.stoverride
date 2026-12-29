@@ -1,0 +1,9 @@
+#!name=酷狗概念版签到（Stash）
+#!desc=酷狗概念版签到 · Stash 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+http-request ^https:\/\/gateway\.kugou\.com\/youth\/v1\/activity\/get_listen_song_task\?.* script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/kugou/kugouCapture.js, requires-body=false, timeout=10, tag=kugou-capture
+cron "5 0 * * *" script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/kugou/kugouCron.js, timeout=60, tag=kugou-checkin
+
+[MitM]
+hostname = %APPEND% gateway.kugou.com

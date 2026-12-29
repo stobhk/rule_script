@@ -1,0 +1,9 @@
+#!name=NodeSeek 签到增强版（Stash）
+#!desc=NodeSeek 签到增强版 · Stash 版；脚本复用 Surge 目录，Cookie 抓取与定时签到均写日志并通知
+
+[Script]
+http-request ^https:\/\/www\.nodeseek\.com\/api\/account\/getInfo\/ script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/nodeseek/nodeseekCapture.js, requires-body=false, timeout=10, argument=ENABLE_CAPTURE=true&autoDismiss=false, tag=nodeseek-capture
+cron "3 9 * * *" script-path=https://raw.githubusercontent.com/stobhk/rule_script/main/script/surge/nodeseek/nodeseekCron.js, timeout=120, argument=NS_COOKIE=none&RANDOM_REWARD=false&requestNode=none&autoDismiss=false, tag=nodeseek-checkin
+
+[MitM]
+hostname = %APPEND% www.nodeseek.com
