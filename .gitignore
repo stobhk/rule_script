@@ -1,1 +1,6 @@
 .DS_Store
+
+# 含私密节点/订阅信息，禁止提交与上传
+QuantumultX.conf
+*QuantumultX*.conf
+*.qx.conf
